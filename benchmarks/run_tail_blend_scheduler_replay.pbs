@@ -1,0 +1,62 @@
+#!/bin/bash
+#PBS -N tb_sched_replay
+#PBS -l select=1:ncpus=4:mem=16gb
+#PBS -l walltime=04:00:00
+#PBS -j oe
+#PBS -o /rds/general/user/yj2425/home/tailblend/benchmark_outputs/tail_blend_scheduler_replay_out8192_job.log
+
+set -euo pipefail
+
+cd /rds/general/user/yj2425/home/tailblend
+
+PYTHON="${PYTHON:-.venv/bin/python}"
+TRACE_ROOT="${TRACE_ROOT:-benchmark_outputs/tail_blend_replay_traces_bon16_features_out8192}"
+OUTPUT_DIR="${OUTPUT_DIR:-benchmark_outputs/tail_blend_scheduler_replay_out8192}"
+POLICIES="${POLICIES:-eager,static,oracle_lpt,oracle_joint}"
+KV_CAPACITIES="${KV_CAPACITIES:-131072,262144,524288}"
+MAX_ACTIVE_WIDTHS="${MAX_ACTIVE_WIDTHS:-8,16,32,64,128,256}"
+PREDICTIONS_CSV="${PREDICTIONS_CSV:-}"
+PREDICTION_CHECKPOINT_TOKENS="${PREDICTION_CHECKPOINT_TOKENS:-128}"
+STEP_BASE_MS="${STEP_BASE_MS:-4.0}"
+STEP_PER_SEQ_MS="${STEP_PER_SEQ_MS:-0.18}"
+STEP_CONTEXT_MS_PER_1K="${STEP_CONTEXT_MS_PER_1K:-0.0}"
+PROMPT_CHARS_PER_TOKEN="${PROMPT_CHARS_PER_TOKEN:-4.0}"
+
+mkdir -p "$OUTPUT_DIR"
+
+echo "== TailBlend scheduler feasibility replay =="
+echo "TRACE_ROOT=$TRACE_ROOT"
+echo "OUTPUT_DIR=$OUTPUT_DIR"
+echo "POLICIES=$POLICIES"
+echo "KV_CAPACITIES=$KV_CAPACITIES"
+echo "MAX_ACTIVE_WIDTHS=$MAX_ACTIVE_WIDTHS"
+echo "PREDICTIONS_CSV=$PREDICTIONS_CSV"
+echo "PREDICTION_CHECKPOINT_TOKENS=$PREDICTION_CHECKPOINT_TOKENS"
+echo "STEP_BASE_MS=$STEP_BASE_MS"
+echo "STEP_PER_SEQ_MS=$STEP_PER_SEQ_MS"
+echo "STEP_CONTEXT_MS_PER_1K=$STEP_CONTEXT_MS_PER_1K"
+echo "PROMPT_CHARS_PER_TOKEN=$PROMPT_CHARS_PER_TOKEN"
+echo "host=$(hostname)"
+echo "date=$(date -Is)"
+
+EXTRA_ARGS=()
+if [[ -n "$PREDICTIONS_CSV" ]]; then
+  EXTRA_ARGS+=(
+    --predictions-csv "$PREDICTIONS_CSV"
+    --prediction-checkpoint-tokens "$PREDICTION_CHECKPOINT_TOKENS"
+  )
+fi
+
+"$PYTHON" benchmarks/tail_blend_scheduler_replay.py \
+  --trace-root "$TRACE_ROOT" \
+  --policies "$POLICIES" \
+  --kv-capacities "$KV_CAPACITIES" \
+  --max-active-widths "$MAX_ACTIVE_WIDTHS" \
+  --step-base-ms "$STEP_BASE_MS" \
+  --step-per-seq-ms "$STEP_PER_SEQ_MS" \
+  --step-context-ms-per-1k "$STEP_CONTEXT_MS_PER_1K" \
+  --prompt-chars-per-token "$PROMPT_CHARS_PER_TOKEN" \
+  --output-csv "$OUTPUT_DIR/replay_summary.csv" \
+  --best-output-csv "$OUTPUT_DIR/replay_best_width.csv" \
+  --output-json "$OUTPUT_DIR/replay_results.json" \
+  "${EXTRA_ARGS[@]}"

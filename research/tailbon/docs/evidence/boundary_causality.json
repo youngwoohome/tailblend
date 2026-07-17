@@ -1,0 +1,63 @@
+{
+  "adaptive_width_fcfs": {
+    "bct_s": 1147.4323634635657,
+    "boundary_allocation_failure_fraction": 1.0,
+    "boundary_allocation_failures": 34,
+    "boundary_attempted": 7519,
+    "boundary_preemption_fraction": 1.0,
+    "boundary_scheduled": 7519,
+    "boundary_step_fraction": 0.21435947605848144,
+    "boundary_steps": 3944,
+    "cache_block_size": 544,
+    "cumulative_preemptions": 34,
+    "decode_allocation_failures": 34,
+    "max_boundary_width": 24,
+    "max_parent_boundary_width": 21,
+    "mean_running_width": 361.3337647430965,
+    "min_free_blocks_after": 0,
+    "min_free_blocks_before": 0,
+    "preemptions_on_boundary_steps": 34,
+    "pressure_on_nonboundary_fraction": 0.3850570736769284,
+    "step_preemptions": 34,
+    "throughput_tokens_s": 3611.3466309176288,
+    "wasted_output_tokens": 123
+  },
+  "bon_n": 32,
+  "comparison": {
+    "dynamic_bct_improvement": 0.09802130939781102,
+    "dynamic_pressure_on_nonboundary_fraction": 0.3850570736769284,
+    "fcfs_boundary_allocation_failure_fraction": 1.0,
+    "fcfs_boundary_preemption_fraction": 1.0,
+    "fcfs_parent_synchronization_fraction": 0.65625
+  },
+  "decision": "proceed_to_boundary_aware_scheduler",
+  "fcfs": {
+    "bct_s": 1272.1280174562708,
+    "boundary_allocation_failure_fraction": 1.0,
+    "boundary_allocation_failures": 561,
+    "boundary_attempted": 8606,
+    "boundary_preemption_fraction": 1.0,
+    "boundary_scheduled": 8470,
+    "boundary_step_fraction": 0.2790712799167534,
+    "boundary_steps": 4291,
+    "cache_block_size": 544,
+    "cumulative_preemptions": 561,
+    "decode_allocation_failures": 561,
+    "max_boundary_width": 24,
+    "max_parent_boundary_width": 21,
+    "mean_running_width": 354.66555254926135,
+    "min_free_blocks_after": 0,
+    "min_free_blocks_before": 0,
+    "preemptions_on_boundary_steps": 561,
+    "pressure_on_nonboundary_fraction": 0.0,
+    "step_preemptions": 561,
+    "throughput_tokens_s": 3257.3577054657094,
+    "wasted_output_tokens": 1869588
+  },
+  "note": "The first two signals test the hybrid-boundary cause. The third only indicates potential headroom over generic dynamic width.",
+  "signals": {
+    "boundary_causes_at_least_70pct_allocation_failures": true,
+    "dynamic_throttles_at_least_10pct_nonboundary_steps": true,
+    "one_parent_crosses_at_least_half_n_together": true
+  }
+}

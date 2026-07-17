@@ -212,6 +212,13 @@ benchmark_outputs/
 tmp_taper*
 vllm.egg-info/
 
+# TailBoN local artifacts. Curated result summaries live in
+# research/tailbon/docs/evidence and remain tracked.
+/research/tailbon/data/
+/research/tailbon/results/
+/research/tailbon/.venv/
+/research/tailbon/*.o*
+
 # Python pickle files
 *.pkl
 

@@ -1,0 +1,31 @@
+{
+  "decision": "supports_more_siblings_improve_release_prediction",
+  "format": "tailbon_sibling_release_scaling_comparison_v1",
+  "n32": {
+    "live_count": 24,
+    "mean_mae_reduction_vs_global": 0.16188803910288968,
+    "mean_normalized_global_mae": 0.10246077318784477,
+    "mean_normalized_learned_mae": 0.08519812526293058,
+    "mean_safe_release_capture": 0.302600008017901,
+    "observed_count": 8
+  },
+  "n32_to_n64": {
+    "normalized_learned_mae_improvement": 0.25974105256658053,
+    "safe_release_capture_delta": 0.11433038154585323
+  },
+  "n64": {
+    "live_count": 48,
+    "mean_mae_reduction_vs_global": 0.22062480993205402,
+    "mean_normalized_global_mae": 0.08275438387138058,
+    "mean_normalized_learned_mae": 0.06306867453043762,
+    "mean_safe_release_capture": 0.4169303895637542,
+    "observed_count": 16
+  },
+  "observed_fraction": 0.25,
+  "scaling_gate": {
+    "n64_multisplit_gate_passed": true,
+    "normalized_mae_improves_by_at_least_10pct": true,
+    "passed": true,
+    "safe_release_capture_does_not_drop_more_than_5pct": true
+  }
+}

@@ -392,6 +392,9 @@ class AsyncLLM(EngineClient):
             child_request = request if idx == parent_params.n - 1 else copy(request)
             child_request.request_id = request_id
             child_request.sampling_params = child_params
+            child_request.priority = parent_request.child_priority(
+                idx, child_request.priority
+            )
             await self._add_request(
                 child_request, prompt_text, parent_request, idx, queue
             )

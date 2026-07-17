@@ -1,0 +1,24 @@
+#!/bin/bash
+#PBS -N tb_grid_bon16
+#PBS -l select=1:ncpus=4:mem=16gb:ngpus=1
+#PBS -l walltime=72:00:00
+#PBS -j oe
+#PBS -o /rds/general/user/yj2425/home/tailblend/benchmark_outputs/tail_blend_grid_sweep_bon16_job.log
+
+set -euo pipefail
+
+cd /rds/general/user/yj2425/home/tailblend
+
+export BON_VALUES_STR="${BON_VALUES_STR:-16}"
+export REQUEST_RATES_STR="${REQUEST_RATES_STR:-0.5 1.0 2.0}"
+export GPU_MEMORY_UTILIZATIONS_STR="${GPU_MEMORY_UTILIZATIONS_STR:-0.50}"
+export OUTPUT_LENS_STR="${OUTPUT_LENS_STR:-4096}"
+export SEEDS_STR="${SEEDS_STR:-0 1 2}"
+export DATASETS_STR="${DATASETS_STR:-gsm8k mbpp longbench_qasper chat_ultrachat}"
+export OUTPUT_ROOT="${OUTPUT_ROOT:-benchmark_outputs/tail_blend_zero_output_debt_grid_bon16}"
+export TAIL_BLEND_ADMISSION_MODE="${TAIL_BLEND_ADMISSION_MODE:-ttft_fair_guarded}"
+export TAIL_BLEND_PREEMPTION_MODE="${TAIL_BLEND_PREEMPTION_MODE:-full}"
+export FIRST_MODE="${FIRST_MODE:-tail_blend}"
+export SECOND_MODE="${SECOND_MODE:-irp_eager}"
+
+bash benchmarks/run_tail_blend_grid_sweep_common.sh

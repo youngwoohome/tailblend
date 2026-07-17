@@ -1,0 +1,120 @@
+{
+  "aggregate": {
+    "adaptive_width_fcfs": {
+      "max_bct_improvement_vs_fcfs": 0.06175616274583588,
+      "mean_bct_improvement_vs_fcfs": 0.06175616274583588,
+      "min_bct_improvement_vs_fcfs": 0.06175616274583588
+    },
+    "predictive_fcfs": {
+      "max_bct_improvement_vs_fcfs": 0.021367161473537885,
+      "mean_bct_improvement_vs_fcfs": 0.021367161473537885,
+      "min_bct_improvement_vs_fcfs": 0.021367161473537885
+    },
+    "predictive_oracle_release": {
+      "max_bct_improvement_vs_fcfs": 0.04346804000661835,
+      "mean_bct_improvement_vs_fcfs": 0.04346804000661835,
+      "min_bct_improvement_vs_fcfs": 0.04346804000661835
+    }
+  },
+  "all_lengths_match": true,
+  "complete_repeats": 1,
+  "decision": "optimize_forecast_then_retest",
+  "oracle_release_gain_over_predictive_fcfs": 0.022583422161020057,
+  "oracle_release_mean_parent_gain_over_dynamic": -0.05064554406549194,
+  "predictive_fcfs_gain_over_dynamic": {
+    "bct": -0.043047446376518944,
+    "mean_parent_completion": -0.11748428418351704
+  },
+  "repeats": {
+    "repeat_01": {
+      "adaptive_width_fcfs": {
+        "bct_s": 1283.9732510307804,
+        "controller_forced_progress_steps": 0,
+        "controller_horizon_tokens": 0,
+        "controller_max_predicted_peak_blocks": 0,
+        "controller_mean_deferred": 0.0,
+        "controller_mean_planning_ms": 0.22721961875607563,
+        "controller_mean_selected": 0.0,
+        "controller_p95_planning_ms": 0.4174195230007171,
+        "estimated_energy_wh": 83.20061619472793,
+        "length_mismatches": 0,
+        "mean_decode_scheduled": 225.15995434534486,
+        "mean_engine_step_ms": 69.71239398881858,
+        "mean_gpu_util_pct": 68.54156171284635,
+        "mean_parent_completion_s": 975.355053092062,
+        "oracle_ranking": false,
+        "p99_parent_completion_s": 1280.1702115003393,
+        "preemptions": 34,
+        "throughput_tokens_s": 3227.307108363321,
+        "wasted_computed_tokens": 3727,
+        "wasted_output_tokens": 123
+      },
+      "fcfs": {
+        "bct_s": 1368.4856750974432,
+        "controller_forced_progress_steps": 0,
+        "controller_horizon_tokens": 0,
+        "controller_max_predicted_peak_blocks": 0,
+        "controller_mean_deferred": 0.0,
+        "controller_mean_planning_ms": 0.0008472837347820261,
+        "controller_mean_selected": 0.0,
+        "controller_p95_planning_ms": 0.0011371448636054993,
+        "estimated_energy_wh": 101.96501533644555,
+        "length_mismatches": 0,
+        "mean_decode_scheduled": 269.47092872008324,
+        "mean_engine_step_ms": 88.8889547477769,
+        "mean_gpu_util_pct": 81.88679245283019,
+        "mean_parent_completion_s": 1096.0525242298318,
+        "oracle_ranking": false,
+        "p99_parent_completion_s": 1360.2903511035256,
+        "preemptions": 561,
+        "throughput_tokens_s": 3028.0010053484425,
+        "wasted_computed_tokens": 1634811,
+        "wasted_output_tokens": 1869588
+      },
+      "predictive_fcfs": {
+        "bct_s": 1339.2450207034126,
+        "controller_forced_progress_steps": 0,
+        "controller_horizon_tokens": 544,
+        "controller_max_predicted_peak_blocks": 432,
+        "controller_mean_deferred": 79.25016828835444,
+        "controller_mean_planning_ms": 6.517719606219259,
+        "controller_mean_selected": 253.58154335719968,
+        "controller_p95_planning_ms": 16.724457032978535,
+        "estimated_energy_wh": 83.50891609508228,
+        "length_mismatches": 0,
+        "mean_decode_scheduled": 253.51887889358056,
+        "mean_engine_step_ms": 81.87859287809998,
+        "mean_gpu_util_pct": 65.17670682730923,
+        "mean_parent_completion_s": 1089.9439433293592,
+        "oracle_ranking": false,
+        "p99_parent_completion_s": 1333.9489453998488,
+        "preemptions": 0,
+        "throughput_tokens_s": 3094.1134265509995,
+        "wasted_computed_tokens": 0,
+        "wasted_output_tokens": 0
+      },
+      "predictive_oracle_release": {
+        "bct_s": 1309.0002850238234,
+        "controller_forced_progress_steps": 0,
+        "controller_horizon_tokens": 544,
+        "controller_max_predicted_peak_blocks": 432,
+        "controller_mean_deferred": 31.688513951979235,
+        "controller_mean_planning_ms": 5.2940537891363375,
+        "controller_mean_selected": 268.9017521090201,
+        "controller_p95_planning_ms": 14.243655605241656,
+        "estimated_energy_wh": 82.36815219347149,
+        "length_mismatches": 0,
+        "mean_decode_scheduled": 268.83530175210905,
+        "mean_engine_step_ms": 84.84189357496146,
+        "mean_gpu_util_pct": 66.3782894736842,
+        "mean_parent_completion_s": 1024.7524404129363,
+        "oracle_ranking": true,
+        "p99_parent_completion_s": 1303.9177270786372,
+        "preemptions": 0,
+        "throughput_tokens_s": 3165.603588791109,
+        "wasted_computed_tokens": 0,
+        "wasted_output_tokens": 0
+      }
+    }
+  }
+}

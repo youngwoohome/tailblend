@@ -1,0 +1,25 @@
+#!/bin/bash
+#PBS -N tb_remaining_pred_n16
+#PBS -l select=1:ncpus=4:mem=32gb
+#PBS -l walltime=02:00:00
+#PBS -j oe
+
+set -euo pipefail
+
+ROOT="${TAILBON_ROOT:-${PBS_O_WORKDIR:-$(pwd)}}"
+REPO_ROOT="${TAILBLEND_ROOT:-$(cd "$ROOT/../.." && pwd)}"
+PYTHON="${PYTHON:-$REPO_ROOT/.venv-gpu/bin/python}"
+cd "$ROOT"
+export OMP_NUM_THREADS=4
+export OPENBLAS_NUM_THREADS=4
+export MKL_NUM_THREADS=4
+export NUMEXPR_NUM_THREADS=4
+
+FEATURE_SET="${FEATURE_SET:-branch_bon}"
+OUTPUT_DIR="${OUTPUT_DIR:-results/remaining_predictor_boundary_n16_${FEATURE_SET}_v1}"
+
+"$PYTHON" scripts/35_train_remaining_predictor.py \
+  --trace-root data/raw_traces/max_tokens_8192 \
+  --output-dir "$OUTPUT_DIR" \
+  --feature-set "$FEATURE_SET" \
+  --block-size 544

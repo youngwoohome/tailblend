@@ -1,0 +1,60 @@
+#!/bin/bash
+#PBS -N tb_rank_oracle
+#PBS -l select=1:ncpus=4:mem=32gb:ngpus=1
+#PBS -l walltime=08:00:00
+#PBS -j oe
+
+set -euo pipefail
+
+ROOT="${TAILBON_ROOT:-${PBS_O_WORKDIR:-$(pwd)}}"
+REPO_ROOT="${TAILBLEND_ROOT:-$(cd "$ROOT/../.." && pwd)}"
+cd "$ROOT"
+export CUDA_VISIBLE_DEVICES=0
+export VLLM_USE_FLASHINFER_SAMPLER="${VLLM_USE_FLASHINFER_SAMPLER:-0}"
+
+PYTHON="${PYTHON:-$REPO_ROOT/.venv-gpu/bin/python}"
+TRACE_ROOT="${TRACE_ROOT:-data/raw_traces/max_tokens_8192/bon32_seed0}"
+OUTPUT_ROOT="${OUTPUT_ROOT:-results/fixed_width_oracle_ranking/max_tokens_8192/bon_n_32/groups_per_dataset_08/max_num_seqs_512/run_01}"
+MAX_NUM_SEQS="${MAX_NUM_SEQS:-512}"
+MAX_GROUPS_PER_DATASET="${MAX_GROUPS_PER_DATASET:-8}"
+
+POLICIES=(
+  fcfs
+  step_090
+  step_oracle_lpt
+  step_oracle_spt
+  step_oracle_release
+  step_boundary_safe
+  step_090_post
+)
+mkdir -p "$OUTPUT_ROOT/logs"
+for POLICY in "${POLICIES[@]}"; do
+  MODE="$POLICY"
+  if [[ "$POLICY" == "step_090" || "$POLICY" == "step_090_post" ]]; then
+    MODE=adaptive_width_fcfs
+  fi
+  OUTPUT="$OUTPUT_ROOT/${POLICY}.json"
+  if [[ -f "$OUTPUT" ]]; then
+    echo "refusing to overwrite existing result: $OUTPUT" >&2
+    exit 1
+  fi
+  "$PYTHON" scripts/06_run_vllm_oracle.py \
+    --trace-root "$TRACE_ROOT" \
+    --prompt-root data/prompts \
+    --output "$OUTPUT" \
+    --mode "$MODE" \
+    --max-num-seqs "$MAX_NUM_SEQS" \
+    --max-groups-per-dataset "$MAX_GROUPS_PER_DATASET" \
+    --gpu-memory-utilization 0.90 \
+    --kv-high-watermark 0.90 \
+    --kv-critical-watermark 1.00 \
+    --width-curve step \
+    --enable-prefix-caching \
+    --enforce-eager \
+    > >(tee -a "$OUTPUT_ROOT/logs/${POLICY}.log") 2>&1
+done
+
+"$PYTHON" scripts/27_analyze_fixed_width_oracle_ranking.py \
+  --result-root "$OUTPUT_ROOT" \
+  --output "$OUTPUT_ROOT/fixed_width_oracle_ranking_analysis.json" \
+  > >(tee -a "$OUTPUT_ROOT/logs/analyze.log") 2>&1

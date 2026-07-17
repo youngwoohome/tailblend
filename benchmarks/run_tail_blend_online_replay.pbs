@@ -1,0 +1,83 @@
+#!/bin/bash
+#PBS -N tb_wave_replay
+#PBS -l select=1:ncpus=4:mem=16gb
+#PBS -l walltime=04:00:00
+#PBS -j oe
+#PBS -o /rds/general/user/yj2425/home/tailblend/benchmark_outputs/tail_blend_committed_wave_out8192_job.log
+
+set -euo pipefail
+
+cd /rds/general/user/yj2425/home/tailblend
+
+PYTHON="${PYTHON:-.venv/bin/python}"
+TRACE_ROOT="${TRACE_ROOT:-benchmark_outputs/tail_blend_replay_traces_bon16_features_out8192}"
+OUTPUT_DIR="${OUTPUT_DIR:-benchmark_outputs/tail_blend_committed_wave_out8192}"
+SURVIVAL_DIR="${SURVIVAL_DIR:-benchmark_outputs/tail_blend_survival_predictor_out8192/pilot128}"
+BASELINE_DIR="${BASELINE_DIR:-$OUTPUT_DIR/baselines}"
+RUN_BASELINES="${RUN_BASELINES:-1}"
+PILOT_TOKENS="${PILOT_TOKENS:-128}"
+HORIZONS="${HORIZONS:-256,512,1024,2048,4096}"
+KV_CAPACITIES="${KV_CAPACITIES:-131072,262144,524288}"
+WIDTH_CANDIDATES="${WIDTH_CANDIDATES:-8,16,32,64,128,256}"
+MAX_ACTIVE_WIDTH="${MAX_ACTIVE_WIDTH:-256}"
+FORECAST_SAFETY_FRACTION="${FORECAST_SAFETY_FRACTION:-1.0}"
+SURVIVAL_QUANTILE="${SURVIVAL_QUANTILE:-0.90}"
+CONTROL_INTERVAL_TOKENS="${CONTROL_INTERVAL_TOKENS:-128}"
+STEP_BASE_MS="${STEP_BASE_MS:-4.0}"
+STEP_PER_SEQ_MS="${STEP_PER_SEQ_MS:-0.18}"
+STEP_CONTEXT_MS_PER_1K="${STEP_CONTEXT_MS_PER_1K:-0.0}"
+
+mkdir -p "$OUTPUT_DIR" "$SURVIVAL_DIR" "$BASELINE_DIR"
+
+echo "== TailBlend committed-wave replay =="
+echo "TRACE_ROOT=$TRACE_ROOT"
+echo "OUTPUT_DIR=$OUTPUT_DIR"
+echo "SURVIVAL_DIR=$SURVIVAL_DIR"
+echo "BASELINE_DIR=$BASELINE_DIR"
+echo "RUN_BASELINES=$RUN_BASELINES"
+echo "PILOT_TOKENS=$PILOT_TOKENS"
+echo "HORIZONS=$HORIZONS"
+echo "KV_CAPACITIES=$KV_CAPACITIES"
+echo "WIDTH_CANDIDATES=$WIDTH_CANDIDATES"
+echo "MAX_ACTIVE_WIDTH=$MAX_ACTIVE_WIDTH"
+echo "FORECAST_SAFETY_FRACTION=$FORECAST_SAFETY_FRACTION"
+echo "SURVIVAL_QUANTILE=$SURVIVAL_QUANTILE"
+echo "host=$(hostname)"
+echo "date=$(date -Is)"
+
+if [[ ! -s "$SURVIVAL_DIR/predictions.csv" ]]; then
+  "$PYTHON" benchmarks/train_tail_blend_survival_predictor.py \
+    --trace-root "$TRACE_ROOT" \
+    --output-dir "$SURVIVAL_DIR" \
+    --pilot-tokens "$PILOT_TOKENS" \
+    --horizons "$HORIZONS"
+fi
+
+if [[ "$RUN_BASELINES" == "1" ]]; then
+  "$PYTHON" benchmarks/tail_blend_scheduler_replay.py \
+    --trace-root "$TRACE_ROOT" \
+    --policies eager,static,oracle_lpt,oracle_joint \
+    --kv-capacities "$KV_CAPACITIES" \
+    --max-active-widths "$WIDTH_CANDIDATES" \
+    --step-base-ms "$STEP_BASE_MS" \
+    --step-per-seq-ms "$STEP_PER_SEQ_MS" \
+    --step-context-ms-per-1k "$STEP_CONTEXT_MS_PER_1K" \
+    --output-csv "$BASELINE_DIR/replay_summary.csv" \
+    --best-output-csv "$BASELINE_DIR/replay_best_width.csv" \
+    --output-json "$BASELINE_DIR/replay_results.json"
+fi
+
+"$PYTHON" benchmarks/tail_blend_online_replay.py \
+  --trace-root "$TRACE_ROOT" \
+  --survival-predictions "$SURVIVAL_DIR/predictions.csv" \
+  --kv-capacities "$KV_CAPACITIES" \
+  --max-active-width "$MAX_ACTIVE_WIDTH" \
+  --pilot-tokens "$PILOT_TOKENS" \
+  --forecast-safety-fraction "$FORECAST_SAFETY_FRACTION" \
+  --survival-quantile "$SURVIVAL_QUANTILE" \
+  --control-interval-tokens "$CONTROL_INTERVAL_TOKENS" \
+  --step-base-ms "$STEP_BASE_MS" \
+  --step-per-seq-ms "$STEP_PER_SEQ_MS" \
+  --step-context-ms-per-1k "$STEP_CONTEXT_MS_PER_1K" \
+  --output-csv "$OUTPUT_DIR/online_summary.csv" \
+  --output-json "$OUTPUT_DIR/online_results.json"

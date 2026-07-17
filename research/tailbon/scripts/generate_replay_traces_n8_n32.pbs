@@ -1,0 +1,73 @@
+#!/bin/bash
+#PBS -N tailbon_trace_n
+#PBS -l select=1:ncpus=4:mem=16gb:ngpus=1
+#PBS -l walltime=16:00:00
+#PBS -j oe
+#PBS -J 0-7
+
+set -euo pipefail
+
+TAILBON_ROOT="${TAILBON_ROOT:-${PBS_O_WORKDIR:-$(pwd)}}"
+TAILBLEND_ROOT="${TAILBLEND_ROOT:-$(cd "$TAILBON_ROOT/../.." && pwd)}"
+cd "$TAILBLEND_ROOT"
+
+export CUDA_VISIBLE_DEVICES=0
+export VLLM_USE_FLASHINFER_SAMPLER="${VLLM_USE_FLASHINFER_SAMPLER:-0}"
+
+PYTHON="${PYTHON:-$TAILBLEND_ROOT/.venv-gpu/bin/python}"
+MODEL="${MODEL:-Qwen/Qwen3.5-2B}"
+DTYPE="${DTYPE:-float16}"
+MAX_MODEL_LEN="${MAX_MODEL_LEN:-16384}"
+MAX_NUM_SEQS="${MAX_NUM_SEQS:-256}"
+GPU_MEMORY_UTILIZATION="${GPU_MEMORY_UTILIZATION:-0.50}"
+NUM_REQUESTS="${NUM_REQUESTS:-80}"
+OUTPUT_LEN="${OUTPUT_LEN:-8192}"
+TEMPERATURE="${TEMPERATURE:-0.7}"
+SAMPLING_SEED="${SAMPLING_SEED:-0}"
+SAMPLING_SEED_STRIDE="${SAMPLING_SEED_STRIDE:-100000}"
+FEATURE_CHECKPOINT_INTERVAL="${FEATURE_CHECKPOINT_INTERVAL:-128}"
+FEATURE_ROLLING_WINDOW="${FEATURE_ROLLING_WINDOW:-64}"
+FEATURE_LOGPROBS="${FEATURE_LOGPROBS:-20}"
+
+N_VALUES=(8 32)
+DATASETS=(gsm8k mbpp longbench_qasper chat_ultrachat)
+TASK_ID="${PBS_ARRAY_INDEX:-${PBS_ARRAYID:-0}}"
+N_INDEX=$((TASK_ID / ${#DATASETS[@]}))
+DATASET_INDEX=$((TASK_ID % ${#DATASETS[@]}))
+BON_N="${N_VALUES[$N_INDEX]}"
+DATASET="${DATASETS[$DATASET_INDEX]}"
+
+PROMPT_JSONL="$TAILBON_ROOT/data/prompts/${DATASET}_${NUM_REQUESTS}.jsonl"
+OUTPUT_ROOT="$TAILBON_ROOT/data/raw_traces/max_tokens_${OUTPUT_LEN}/bon${BON_N}_seed${SAMPLING_SEED}"
+OUTPUT_PATH="$OUTPUT_ROOT/${DATASET}_seed${SAMPLING_SEED}_bon${BON_N}.json"
+LOG_PATH="$OUTPUT_ROOT/logs/${DATASET}.log"
+
+mkdir -p "$(dirname "$LOG_PATH")"
+exec > >(tee -a "$LOG_PATH") 2>&1
+
+echo "dataset=$DATASET bon_n=$BON_N seed=$SAMPLING_SEED output_len=$OUTPUT_LEN"
+echo "output=$OUTPUT_PATH host=$(hostname) date=$(date -Is)"
+nvidia-smi
+
+"$PYTHON" benchmarks/generate_tail_blend_replay_trace.py \
+  --model "$MODEL" \
+  --dtype "$DTYPE" \
+  --max-model-len "$MAX_MODEL_LEN" \
+  --max-num-seqs "$MAX_NUM_SEQS" \
+  --gpu-memory-utilization "$GPU_MEMORY_UTILIZATION" \
+  --enforce-eager \
+  --disable-log-stats \
+  --dataset "$DATASET" \
+  --prompt-jsonl "$PROMPT_JSONL" \
+  --output-path "$OUTPUT_PATH" \
+  --num-requests "$NUM_REQUESTS" \
+  --bon-n "$BON_N" \
+  --output-len "$OUTPUT_LEN" \
+  --temperature "$TEMPERATURE" \
+  --sampling-seed "$SAMPLING_SEED" \
+  --sampling-seed-stride "$SAMPLING_SEED_STRIDE" \
+  --feature-checkpoint-interval "$FEATURE_CHECKPOINT_INTERVAL" \
+  --feature-rolling-window "$FEATURE_ROLLING_WINDOW" \
+  --feature-logprobs "$FEATURE_LOGPROBS"
+
+sha256sum "$OUTPUT_PATH" > "$OUTPUT_PATH.sha256"

@@ -1,0 +1,17 @@
+#!/bin/bash
+#PBS -N tb_online_slo_pilot
+#PBS -l select=1:ncpus=4:mem=32gb:ngpus=1
+#PBS -l walltime=16:00:00
+#PBS -j oe
+
+set -euo pipefail
+
+ROOT="${TAILBON_ROOT:-${PBS_O_WORKDIR:-$(pwd)}}"
+REPO_ROOT="${TAILBLEND_ROOT:-$(cd "$ROOT/../.." && pwd)}"
+cd "$ROOT"
+
+export PBS_ARRAY_INDEX=0
+export MAX_GROUPS_PER_DATASET="${MAX_GROUPS_PER_DATASET:-4}"
+export OUTPUT_BASE="${OUTPUT_BASE:-results/online_slo_gate/max_tokens_8192/bon_n_32/groups_per_dataset_04/max_num_seqs_512/pilot_01}"
+
+bash scripts/run_vllm_online_slo_gate_n32.pbs

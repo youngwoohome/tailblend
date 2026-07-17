@@ -1,0 +1,72 @@
+#!/bin/bash
+#PBS -N tb_epoch_ol_cal
+#PBS -l select=1:ncpus=4:mem=32gb:ngpus=1
+#PBS -l walltime=16:00:00
+#PBS -j oe
+#PBS -J 0-4
+
+set -euo pipefail
+
+ROOT="${TAILBON_ROOT:-${PBS_O_WORKDIR:-$(pwd)}}"
+REPO_ROOT="${TAILBLEND_ROOT:-$(cd "$ROOT/../.." && pwd)}"
+cd "$ROOT"
+
+export CUDA_VISIBLE_DEVICES=0
+export VLLM_USE_FLASHINFER_SAMPLER="${VLLM_USE_FLASHINFER_SAMPLER:-0}"
+
+PYTHON="${PYTHON:-$REPO_ROOT/.venv-gpu/bin/python}"
+TRACE_ROOT="${TRACE_ROOT:-data/raw_traces/max_tokens_8192/bon32_seed0}"
+OUTPUT_ROOT="${OUTPUT_ROOT:-results/epoch_open_loop_calibration/max_tokens_8192/bon_n_32/max_num_seqs_512/run_01}"
+MAX_NUM_SEQS="${MAX_NUM_SEQS:-512}"
+GPU_MEMORY_UTILIZATION="${GPU_MEMORY_UTILIZATION:-0.90}"
+PREFIX_CACHING="${PREFIX_CACHING:-1}"
+ENFORCE_EAGER="${ENFORCE_EAGER:-1}"
+TASK_ID="${PBS_ARRAY_INDEX:-${PBS_ARRAYID:-0}}"
+
+if (( TASK_ID < 0 || TASK_ID > 4 )); then
+  echo "array index must be in [0, 4], got $TASK_ID" >&2
+  exit 2
+fi
+
+mkdir -p "$OUTPUT_ROOT/logs"
+if (( TASK_ID == 0 )); then
+  NAME=serial_fcfs
+  ARRIVAL_ARGS=(--arrival-mode serial --arrival-repetitions 1)
+  MAX_GROUPS=1
+else
+  RATE_LABELS=(unused 0050 0075 0100 0125)
+  RATES=(unused 0.050 0.075 0.100 0.125)
+  LABEL="${RATE_LABELS[$TASK_ID]}"
+  RATE="${RATES[$TASK_ID]}"
+  NAME="rate_${LABEL}_fcfs"
+  ARRIVAL_ARGS=(
+    --arrival-mode poisson
+    --arrival-rate "$RATE"
+    --arrival-seed 7300
+    --parent-order-seed 9100
+    --arrival-repetitions 4
+  )
+  MAX_GROUPS=8
+fi
+
+OUTPUT="$OUTPUT_ROOT/$NAME.json"
+if [[ -f "$OUTPUT" ]]; then
+  echo "refusing to overwrite existing result: $OUTPUT" >&2
+  exit 1
+fi
+args=(
+  "$PYTHON" scripts/06_run_vllm_oracle.py
+  --trace-root "$TRACE_ROOT"
+  --prompt-root data/prompts
+  --output "$OUTPUT"
+  --mode fcfs
+  --max-num-seqs "$MAX_NUM_SEQS"
+  --max-groups-per-dataset "$MAX_GROUPS"
+  --gpu-memory-utilization "$GPU_MEMORY_UTILIZATION"
+  --collect-token-timings
+  "${ARRIVAL_ARGS[@]}"
+)
+if [[ "$PREFIX_CACHING" == "1" ]]; then args+=(--enable-prefix-caching); fi
+if [[ "$ENFORCE_EAGER" == "1" ]]; then args+=(--enforce-eager); fi
+echo "case=$NAME task=$TASK_ID host=$(hostname) date=$(date -Is)"
+"${args[@]}" > >(tee -a "$OUTPUT_ROOT/logs/${NAME}.log") 2>&1

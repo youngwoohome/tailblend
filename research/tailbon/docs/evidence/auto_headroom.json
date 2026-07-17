@@ -1,0 +1,228 @@
+{
+  "best_auto": "auto_headroom_h16",
+  "comparisons": {
+    "auto_headroom_h16": {
+      "bct_gain_vs_fcfs": 0.13584281546057708,
+      "bct_gain_vs_step_mean": 0.013074751712216347,
+      "bct_s": 1412.5774153717794,
+      "kv_ge_99pct_steps": 0,
+      "mean_gpu_util_pct": 62.37585421412301,
+      "mean_parent_completion_s": 1176.83807670478,
+      "mean_running_width": 382.9948661273406,
+      "p95_gpu_util_pct": 100.0,
+      "p99_parent_completion_s": 1405.1812199936467,
+      "parent_gain_vs_fcfs": 0.0987306176854639,
+      "parent_gain_vs_step_mean": -0.08531363923512938,
+      "per_dataset": {
+        "chat_ultrachat": {
+          "mean_parent_completion_s": 1025.8542836355894,
+          "parent_gain_vs_step_mean": -0.18563982996189782
+        },
+        "gsm8k": {
+          "mean_parent_completion_s": 1067.47367179257,
+          "parent_gain_vs_step_mean": -0.2822682167437659
+        },
+        "longbench_qasper": {
+          "mean_parent_completion_s": 1250.7517424143473,
+          "parent_gain_vs_step_mean": 0.0012354428981242742
+        },
+        "mbpp": {
+          "mean_parent_completion_s": 1363.2726089766131,
+          "parent_gain_vs_step_mean": 0.017319282923455217
+        }
+      },
+      "preempted_output_tokens": 81293,
+      "preemptions": 59,
+      "request_throughput_s": 0.02265362567160813,
+      "steps": 17626,
+      "throughput_tokens_s": 2933.4859490935514
+    },
+    "auto_headroom_h32": {
+      "bct_gain_vs_fcfs": 0.13046413110986846,
+      "bct_gain_vs_step_mean": 0.006931934776528919,
+      "bct_s": 1421.3695751479827,
+      "kv_ge_99pct_steps": 0,
+      "mean_gpu_util_pct": 61.98347107438016,
+      "mean_parent_completion_s": 1173.68208490759,
+      "mean_running_width": 378.5971422953836,
+      "p95_gpu_util_pct": 100.0,
+      "p99_parent_completion_s": 1413.939337724199,
+      "parent_gain_vs_fcfs": 0.10114760166477871,
+      "parent_gain_vs_step_mean": -0.08240309358691641,
+      "per_dataset": {
+        "chat_ultrachat": {
+          "mean_parent_completion_s": 1003.9182007581378,
+          "parent_gain_vs_step_mean": -0.1602870152515285
+        },
+        "gsm8k": {
+          "mean_parent_completion_s": 1070.8921527703353,
+          "parent_gain_vs_step_mean": -0.2863745564345338
+        },
+        "longbench_qasper": {
+          "mean_parent_completion_s": 1250.685778141403,
+          "parent_gain_vs_step_mean": 0.0012881174422544651
+        },
+        "mbpp": {
+          "mean_parent_completion_s": 1369.232207960484,
+          "parent_gain_vs_step_mean": 0.01302345612814161
+        }
+      },
+      "preempted_output_tokens": 63677,
+      "preemptions": 54,
+      "request_throughput_s": 0.022513497234994913,
+      "steps": 17586,
+      "throughput_tokens_s": 2915.340297451196
+    },
+    "auto_headroom_h64": {
+      "bct_gain_vs_fcfs": 0.1122914272756289,
+      "bct_gain_vs_step_mean": -0.013822507314033873,
+      "bct_s": 1451.0752253141254,
+      "kv_ge_99pct_steps": 0,
+      "mean_gpu_util_pct": 60.648270787343634,
+      "mean_parent_completion_s": 1151.285630047192,
+      "mean_running_width": 367.19443368219225,
+      "p95_gpu_util_pct": 100.0,
+      "p99_parent_completion_s": 1443.3732467210837,
+      "parent_gain_vs_fcfs": 0.11829969712942097,
+      "parent_gain_vs_step_mean": -0.06174844413967423,
+      "per_dataset": {
+        "chat_ultrachat": {
+          "mean_parent_completion_s": 989.037944824345,
+          "parent_gain_vs_step_mean": -0.143089032656372
+        },
+        "gsm8k": {
+          "mean_parent_completion_s": 1018.4234606243847,
+          "parent_gain_vs_step_mean": -0.22334823729367229
+        },
+        "longbench_qasper": {
+          "mean_parent_completion_s": 1214.4935729687888,
+          "parent_gain_vs_step_mean": 0.030188730204935982
+        },
+        "mbpp": {
+          "mean_parent_completion_s": 1383.1875417712492,
+          "parent_gain_vs_step_mean": 0.0029641053087189266
+        }
+      },
+      "preempted_output_tokens": 41100,
+      "preemptions": 46,
+      "request_throughput_s": 0.022052612739682544,
+      "steps": 17781,
+      "throughput_tokens_s": 2855.6589814997114
+    },
+    "fcfs": {
+      "bct_gain_vs_fcfs": 0.0,
+      "bct_gain_vs_step_mean": -0.14206682064883078,
+      "bct_s": 1634.6301814578474,
+      "kv_ge_99pct_steps": 0,
+      "mean_gpu_util_pct": 68.59525379037574,
+      "mean_parent_completion_s": 1305.756192097151,
+      "mean_running_width": 345.8164108805583,
+      "p95_gpu_util_pct": 100.0,
+      "p99_parent_completion_s": 1625.5747516562449,
+      "parent_gain_vs_fcfs": 0.0,
+      "parent_gain_vs_step_mean": -0.20420560215631872,
+      "per_dataset": {
+        "chat_ultrachat": {
+          "mean_parent_completion_s": 1241.8208375373772,
+          "parent_gain_vs_step_mean": -0.435245014957676
+        },
+        "gsm8k": {
+          "mean_parent_completion_s": 1153.6268590910188,
+          "parent_gain_vs_step_mean": -0.3857569460334192
+        },
+        "longbench_qasper": {
+          "mean_parent_completion_s": 1324.0219245452638,
+          "parent_gain_vs_step_mean": -0.05727309922351104
+        },
+        "mbpp": {
+          "mean_parent_completion_s": 1503.5551472149439,
+          "parent_gain_vs_step_mean": -0.08379985081520668
+        }
+      },
+      "preempted_output_tokens": 1869588,
+      "preemptions": 561,
+      "request_throughput_s": 0.019576293379986873,
+      "steps": 15377,
+      "throughput_tokens_s": 2534.9929586546405
+    },
+    "step_090": {
+      "bct_gain_vs_fcfs": 0.10644769624630672,
+      "bct_gain_vs_step_mean": -0.020496438631418774,
+      "bct_s": 1460.6275644269772,
+      "kv_ge_99pct_steps": 0,
+      "mean_gpu_util_pct": 59.78450184501845,
+      "mean_parent_completion_s": 1106.811425895199,
+      "mean_running_width": 356.4967091536716,
+      "p95_gpu_util_pct": 100.0,
+      "p99_parent_completion_s": 1454.1054178446377,
+      "parent_gain_vs_fcfs": 0.1523598106645242,
+      "parent_gain_vs_step_mean": -0.020733064610622652,
+      "per_dataset": {
+        "chat_ultrachat": {
+          "mean_parent_completion_s": 884.2240926630013,
+          "parent_gain_vs_step_mean": -0.02194952986674233
+        },
+        "gsm8k": {
+          "mean_parent_completion_s": 850.7310127163366,
+          "parent_gain_vs_step_mean": -0.02191310889433383
+        },
+        "longbench_qasper": {
+          "mean_parent_completion_s": 1277.4085739553295,
+          "parent_gain_vs_step_mean": -0.020050874477996965
+        },
+        "mbpp": {
+          "mean_parent_completion_s": 1414.8820242461281,
+          "parent_gain_vs_step_mean": -0.019882063946573634
+        }
+      },
+      "preempted_output_tokens": 18,
+      "preemptions": 7,
+      "request_throughput_s": 0.021908391145934597,
+      "steps": 16300,
+      "throughput_tokens_s": 2836.9832946605084
+    },
+    "step_090_post": {
+      "bct_gain_vs_fcfs": 0.14234128541436317,
+      "bct_gain_vs_step_mean": 0.020496438631418774,
+      "bct_s": 1401.9548202520236,
+      "kv_ge_99pct_steps": 0,
+      "mean_gpu_util_pct": 61.97859327217125,
+      "mean_parent_completion_s": 1061.8484603551058,
+      "mean_running_width": 356.108995692084,
+      "p95_gpu_util_pct": 100.0,
+      "p99_parent_completion_s": 1396.0565796634446,
+      "parent_gain_vs_fcfs": 0.186794237100503,
+      "parent_gain_vs_step_mean": 0.020733064610622652,
+      "per_dataset": {
+        "chat_ultrachat": {
+          "mean_parent_completion_s": 846.2411931878571,
+          "parent_gain_vs_step_mean": 0.02194952986674233
+        },
+        "gsm8k": {
+          "mean_parent_completion_s": 814.2461860531187,
+          "parent_gain_vs_step_mean": 0.02191310889433383
+        },
+        "longbench_qasper": {
+          "mean_parent_completion_s": 1227.1891984038841,
+          "parent_gain_vs_step_mean": 0.020050874477996965
+        },
+        "mbpp": {
+          "mean_parent_completion_s": 1359.7172637755632,
+          "parent_gain_vs_step_mean": 0.019882063946573634
+        }
+      },
+      "preempted_output_tokens": 18,
+      "preemptions": 7,
+      "request_throughput_s": 0.022825271925843868,
+      "steps": 16300,
+      "throughput_tokens_s": 2955.7129374932997
+    }
+  },
+  "decision": "auto_headroom_not_ready",
+  "note": "AutoHeadroom keeps FCFS ranking and changes only decode width. Its goal is to replace fixed KV-utilization thresholds with headroom and recomputation-debt feedback.",
+  "step_baseline": {
+    "bct_drift_fraction": 0.04099287726283755,
+    "bct_mean_s": 1431.2911923395004,
+    "parent_mean_s": 1084.3299431251523
+  }
+}

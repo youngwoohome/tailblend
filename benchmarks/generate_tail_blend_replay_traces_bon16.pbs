@@ -1,0 +1,96 @@
+#!/bin/bash
+#PBS -N tb_trace_bon16
+#PBS -l select=1:ncpus=4:mem=16gb:ngpus=1
+#PBS -l walltime=16:00:00
+#PBS -j oe
+#PBS -o /rds/general/user/yj2425/home/tailblend/benchmark_outputs/tail_blend_replay_traces_bon16_array.log
+#PBS -J 0-3
+
+set -euo pipefail
+
+cd /rds/general/user/yj2425/home/tailblend
+
+export PATH="$HOME/.local/bin:$PATH"
+# PBS exposes the allocated GPU as a UUID on this cluster, while this vLLM
+# checkout expects CUDA_VISIBLE_DEVICES to contain an integer device index.
+# Each array subjob receives exactly one GPU, visible as local device 0.
+export CUDA_VISIBLE_DEVICES="${TAIL_BLEND_CUDA_VISIBLE_DEVICES:-0}"
+export VLLM_USE_FLASHINFER_SAMPLER="${VLLM_USE_FLASHINFER_SAMPLER:-0}"
+
+PYTHON="${PYTHON:-.venv-gpu/bin/python}"
+MODEL="${MODEL:-Qwen/Qwen3.5-2B}"
+DTYPE="${DTYPE:-float16}"
+PROMPT_DIR="${PROMPT_DIR:-benchmark_outputs/tail_blend_generalization_prompts_80}"
+OUTPUT_ROOT="${OUTPUT_ROOT:-benchmark_outputs/tail_blend_replay_traces_bon16}"
+MAX_MODEL_LEN="${MAX_MODEL_LEN:-8192}"
+MAX_NUM_SEQS="${MAX_NUM_SEQS:-256}"
+GPU_MEMORY_UTILIZATION="${GPU_MEMORY_UTILIZATION:-0.50}"
+NUM_REQUESTS="${NUM_REQUESTS:-80}"
+BON_N="${BON_N:-16}"
+OUTPUT_LEN="${OUTPUT_LEN:-4096}"
+TEMPERATURE="${TEMPERATURE:-0.7}"
+SAMPLING_SEED="${SAMPLING_SEED:-0}"
+SAMPLING_SEED_STRIDE="${SAMPLING_SEED_STRIDE:-100000}"
+FEATURE_CHECKPOINT_INTERVAL="${FEATURE_CHECKPOINT_INTERVAL:-0}"
+FEATURE_ROLLING_WINDOW="${FEATURE_ROLLING_WINDOW:-64}"
+FEATURE_LOGPROBS="${FEATURE_LOGPROBS:-20}"
+
+DATASETS=(gsm8k mbpp longbench_qasper chat_ultrachat)
+TASK_ID="${PBS_ARRAY_INDEX:-${PBS_ARRAYID:-0}}"
+NUM_DATASETS="${#DATASETS[@]}"
+
+if (( TASK_ID < 0 || TASK_ID >= NUM_DATASETS )); then
+  echo "invalid TASK_ID=$TASK_ID; expected 0-$((NUM_DATASETS - 1))" >&2
+  exit 1
+fi
+
+DATASET="${DATASETS[$TASK_ID]}"
+PROMPT_JSONL="$PROMPT_DIR/${DATASET}_${NUM_REQUESTS}.jsonl"
+OUTPUT_PATH="$OUTPUT_ROOT/${DATASET}_seed${SAMPLING_SEED}_bon${BON_N}.json"
+JOB_LOG="$OUTPUT_ROOT/logs/${DATASET}_seed${SAMPLING_SEED}_bon${BON_N}.log"
+
+mkdir -p "$(dirname "$JOB_LOG")"
+exec > >(tee -a "$JOB_LOG") 2>&1
+
+echo "== TailBlend canonical replay trace generation =="
+echo "TASK_ID=$TASK_ID"
+echo "DATASET=$DATASET"
+echo "SAMPLING_SEED=$SAMPLING_SEED"
+echo "PROMPT_JSONL=$PROMPT_JSONL"
+echo "OUTPUT_PATH=$OUTPUT_PATH"
+echo "MODEL=$MODEL"
+echo "BON_N=$BON_N"
+echo "OUTPUT_LEN=$OUTPUT_LEN"
+echo "MAX_NUM_SEQS=$MAX_NUM_SEQS"
+echo "FEATURE_CHECKPOINT_INTERVAL=$FEATURE_CHECKPOINT_INTERVAL"
+echo "FEATURE_ROLLING_WINDOW=$FEATURE_ROLLING_WINDOW"
+echo "FEATURE_LOGPROBS=$FEATURE_LOGPROBS"
+echo "host=$(hostname)"
+echo "date=$(date -Is)"
+nvidia-smi
+
+if [[ ! -f "$PROMPT_JSONL" ]]; then
+  echo "missing prompt file: $PROMPT_JSONL" >&2
+  exit 1
+fi
+
+"$PYTHON" benchmarks/generate_tail_blend_replay_trace.py \
+  --model "$MODEL" \
+  --dtype "$DTYPE" \
+  --max-model-len "$MAX_MODEL_LEN" \
+  --max-num-seqs "$MAX_NUM_SEQS" \
+  --gpu-memory-utilization "$GPU_MEMORY_UTILIZATION" \
+  --enforce-eager \
+  --disable-log-stats \
+  --dataset "$DATASET" \
+  --prompt-jsonl "$PROMPT_JSONL" \
+  --output-path "$OUTPUT_PATH" \
+  --num-requests "$NUM_REQUESTS" \
+  --bon-n "$BON_N" \
+  --output-len "$OUTPUT_LEN" \
+  --temperature "$TEMPERATURE" \
+  --sampling-seed "$SAMPLING_SEED" \
+  --sampling-seed-stride "$SAMPLING_SEED_STRIDE" \
+  --feature-checkpoint-interval "$FEATURE_CHECKPOINT_INTERVAL" \
+  --feature-rolling-window "$FEATURE_ROLLING_WINDOW" \
+  --feature-logprobs "$FEATURE_LOGPROBS"

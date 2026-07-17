@@ -1,0 +1,108 @@
+#!/bin/bash
+#PBS -N tb_mpc_calib
+#PBS -l select=1:ncpus=4:mem=32gb:ngpus=1
+#PBS -l walltime=06:00:00
+#PBS -j oe
+
+set -euo pipefail
+
+ROOT="${TAILBON_ROOT:-${PBS_O_WORKDIR:-$(pwd)}}"
+REPO_ROOT="${TAILBLEND_ROOT:-$(cd "$ROOT/../.." && pwd)}"
+cd "$ROOT"
+export CUDA_VISIBLE_DEVICES=0
+export VLLM_USE_FLASHINFER_SAMPLER="${VLLM_USE_FLASHINFER_SAMPLER:-0}"
+
+PYTHON="${PYTHON:-$REPO_ROOT/.venv-gpu/bin/python}"
+TRACE_ROOT="${TRACE_ROOT:-data/raw_traces/max_tokens_8192/bon32_seed0}"
+OUTPUT_ROOT="${OUTPUT_ROOT:-results/mpc_calibration/max_tokens_8192/bon_n_32/groups_per_dataset_08/max_num_seqs_512/run_01}"
+MAX_NUM_SEQS="${MAX_NUM_SEQS:-512}"
+MAX_GROUPS_PER_DATASET="${MAX_GROUPS_PER_DATASET:-8}"
+
+POLICIES=(fcfs step_090 step_095 linear_080_090 quadratic_075_085)
+mkdir -p "$OUTPUT_ROOT/logs"
+for POLICY in "${POLICIES[@]}"; do
+  MODE=adaptive_width_fcfs
+  HIGH=0.90
+  CRITICAL=1.00
+  CURVE=step
+  if [[ "$POLICY" == "fcfs" ]]; then
+    MODE=fcfs
+  elif [[ "$POLICY" == "step_095" ]]; then
+    HIGH=0.95
+    CRITICAL=1.00
+  elif [[ "$POLICY" == "linear_080_090" ]]; then
+    HIGH=0.80
+    CRITICAL=0.90
+    CURVE=linear
+  elif [[ "$POLICY" == "quadratic_075_085" ]]; then
+    HIGH=0.75
+    CRITICAL=0.85
+    CURVE=quadratic
+  fi
+  OUTPUT="$OUTPUT_ROOT/${POLICY}.json"
+  if [[ -f "$OUTPUT" ]]; then
+    echo "refusing to overwrite existing result: $OUTPUT" >&2
+    exit 1
+  fi
+  "$PYTHON" scripts/06_run_vllm_oracle.py \
+    --trace-root "$TRACE_ROOT" \
+    --prompt-root data/prompts \
+    --output "$OUTPUT" \
+    --mode "$MODE" \
+    --max-num-seqs "$MAX_NUM_SEQS" \
+    --max-groups-per-dataset "$MAX_GROUPS_PER_DATASET" \
+    --gpu-memory-utilization 0.90 \
+    --kv-high-watermark "$HIGH" \
+    --kv-critical-watermark "$CRITICAL" \
+    --width-curve "$CURVE" \
+    --enable-prefix-caching \
+    --enforce-eager \
+    > >(tee -a "$OUTPUT_ROOT/logs/${POLICY}.log") 2>&1
+done
+
+"$PYTHON" scripts/24_fit_step_cost_model.py \
+  --input-root "$OUTPUT_ROOT" \
+  --output "$OUTPUT_ROOT/step_cost_model.json" \
+  > >(tee -a "$OUTPUT_ROOT/logs/fit_cost_model.log") 2>&1
+
+for HORIZON in 16 32; do
+  POLICY="oracle_mpc_h${HORIZON}"
+  OUTPUT="$OUTPUT_ROOT/${POLICY}.json"
+  "$PYTHON" scripts/06_run_vllm_oracle.py \
+    --trace-root "$TRACE_ROOT" \
+    --prompt-root data/prompts \
+    --output "$OUTPUT" \
+    --mode oracle_mpc \
+    --max-num-seqs "$MAX_NUM_SEQS" \
+    --max-groups-per-dataset "$MAX_GROUPS_PER_DATASET" \
+    --gpu-memory-utilization 0.90 \
+    --kv-high-watermark 0.90 \
+    --kv-critical-watermark 1.00 \
+    --width-curve step \
+    --mpc-profile "$OUTPUT_ROOT/step_cost_model.json" \
+    --mpc-horizon-tokens "$HORIZON" \
+    --mpc-replan-interval 8 \
+    --enable-prefix-caching \
+    --enforce-eager \
+    > >(tee -a "$OUTPUT_ROOT/logs/${POLICY}.log") 2>&1
+done
+
+"$PYTHON" scripts/06_run_vllm_oracle.py \
+  --trace-root "$TRACE_ROOT" \
+  --prompt-root data/prompts \
+  --output "$OUTPUT_ROOT/step_090_post.json" \
+  --mode adaptive_width_fcfs \
+  --max-num-seqs "$MAX_NUM_SEQS" \
+  --max-groups-per-dataset "$MAX_GROUPS_PER_DATASET" \
+  --gpu-memory-utilization 0.90 \
+  --kv-high-watermark 0.90 \
+  --kv-critical-watermark 1.00 \
+  --width-curve step \
+  --enable-prefix-caching \
+  --enforce-eager \
+  > >(tee -a "$OUTPUT_ROOT/logs/step_090_post.log") 2>&1
+
+"$PYTHON" scripts/25_analyze_oracle_mpc.py \
+  --result-root "$OUTPUT_ROOT" \
+  --output "$OUTPUT_ROOT/oracle_mpc_analysis.json" \
+  > >(tee -a "$OUTPUT_ROOT/logs/analyze_oracle_mpc.log") 2>&1

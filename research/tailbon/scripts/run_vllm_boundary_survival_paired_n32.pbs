@@ -1,0 +1,54 @@
+#!/bin/bash
+#PBS -N tb_boundary_survival_n32
+#PBS -l select=1:ncpus=4:mem=32gb:ngpus=1
+#PBS -l walltime=10:00:00
+#PBS -j oe
+#PBS -J 0-2
+
+set -euo pipefail
+
+ROOT="${TAILBON_ROOT:-${PBS_O_WORKDIR:-$(pwd)}}"
+REPO_ROOT="${TAILBLEND_ROOT:-$(cd "$ROOT/../.." && pwd)}"
+cd "$ROOT"
+
+export CUDA_VISIBLE_DEVICES=0
+export VLLM_USE_FLASHINFER_SAMPLER="${VLLM_USE_FLASHINFER_SAMPLER:-0}"
+
+PYTHON="${PYTHON:-$REPO_ROOT/.venv-gpu/bin/python}"
+TRACE_ROOT="${TRACE_ROOT:-data/raw_traces/max_tokens_8192/bon32_seed0}"
+OUTPUT_BASE="${OUTPUT_BASE:-results/boundary_survival_paired/max_tokens_8192/bon_n_32/groups_per_dataset_08/max_num_seqs_512/run_01}"
+MAX_NUM_SEQS="${MAX_NUM_SEQS:-512}"
+MAX_GROUPS_PER_DATASET="${MAX_GROUPS_PER_DATASET:-8}"
+GPU_MEMORY_UTILIZATION="${GPU_MEMORY_UTILIZATION:-0.90}"
+
+TASK_ID="${PBS_ARRAY_INDEX:-${PBS_ARRAYID:-0}}"
+REPEAT=$((TASK_ID + 1))
+OUTPUT_ROOT="$OUTPUT_BASE/repeat_$(printf '%02d' "$REPEAT")"
+ORDERS=(
+  "fcfs adaptive_width_fcfs boundary_aware_fcfs boundary_sibling_survival"
+  "adaptive_width_fcfs boundary_aware_fcfs boundary_sibling_survival fcfs"
+  "boundary_aware_fcfs boundary_sibling_survival fcfs adaptive_width_fcfs"
+)
+read -r -a MODES <<< "${ORDERS[$TASK_ID]}"
+
+mkdir -p "$OUTPUT_ROOT/logs"
+for POSITION in "${!MODES[@]}"; do
+  MODE="${MODES[$POSITION]}"
+  OUTPUT="$OUTPUT_ROOT/${MODE}.json"
+  if [[ -f "$OUTPUT" ]]; then
+    echo "refusing to overwrite existing result: $OUTPUT" >&2
+    exit 1
+  fi
+  echo "mode=$MODE repeat=$REPEAT position=$POSITION host=$(hostname)"
+  "$PYTHON" scripts/06_run_vllm_oracle.py \
+    --trace-root "$TRACE_ROOT" \
+    --prompt-root data/prompts \
+    --output "$OUTPUT" \
+    --mode "$MODE" \
+    --max-num-seqs "$MAX_NUM_SEQS" \
+    --max-groups-per-dataset "$MAX_GROUPS_PER_DATASET" \
+    --gpu-memory-utilization "$GPU_MEMORY_UTILIZATION" \
+    --enable-prefix-caching \
+    --enforce-eager \
+    > >(tee -a "$OUTPUT_ROOT/logs/${MODE}.log") 2>&1
+done

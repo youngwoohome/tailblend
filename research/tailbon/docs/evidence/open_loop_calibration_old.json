@@ -1,0 +1,50 @@
+{
+  "decision": "adjust_arrival_rates",
+  "pressure_bracketed": false,
+  "rates": [
+    {
+      "arrival_rate_requests_s": 0.05,
+      "arrival_span_s": 2340.9097217520475,
+      "bct_s": 5587.518189617898,
+      "label": "rate_0050",
+      "max_kv_cache_usage": 1.0,
+      "preemptions": 2392
+    },
+    {
+      "arrival_rate_requests_s": 0.075,
+      "arrival_span_s": 1560.6064811680321,
+      "bct_s": 5096.472046373878,
+      "label": "rate_0075",
+      "max_kv_cache_usage": 1.0,
+      "preemptions": 3048
+    },
+    {
+      "arrival_rate_requests_s": 0.1,
+      "arrival_span_s": 1170.4548608760238,
+      "bct_s": 5383.768128424883,
+      "label": "rate_0100",
+      "max_kv_cache_usage": 1.0,
+      "preemptions": 3690
+    },
+    {
+      "arrival_rate_requests_s": 0.125,
+      "arrival_span_s": 936.3638887008188,
+      "bct_s": 5371.924176965025,
+      "label": "rate_0125",
+      "max_kv_cache_usage": 1.0,
+      "preemptions": 3503
+    }
+  ],
+  "recommended_arrival_rates": [
+    0.05
+  ],
+  "recommended_arrival_rates_env": "0.05",
+  "slo": {
+    "tpot_multiplier": 2.0,
+    "tpot_slo_s": 0.05010858784630649,
+    "ttft_multiplier": 2.0,
+    "ttft_slo_s": 3.271100358106196,
+    "unloaded_p90_branch_tpot_s": 0.025054293923153247,
+    "unloaded_p90_branch_ttft_s": 1.635550179053098
+  }
+}

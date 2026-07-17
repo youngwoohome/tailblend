@@ -68,6 +68,46 @@ def test_parent_request_to_output_final_only() -> None:
     )
 
 
+def test_parent_request_exact_length_replay() -> None:
+    parent_request = ParentRequest(
+        make_request(
+            SamplingParams(
+                n=3,
+                seed=10,
+                max_tokens=100,
+                extra_args={
+                    "tailbon_replay_lengths": [12, 80, 31],
+                    "tailbon_oracle_mode": "longest_first",
+                },
+            )
+        )
+    )
+
+    children = [parent_request.get_child_info(index)[1] for index in range(3)]
+    assert [child.max_tokens for child in children] == [12, 80, 31]
+    assert [child.min_tokens for child in children] == [12, 80, 31]
+    assert [child.seed for child in children] == [10, 11, 12]
+    assert all(child.n == 1 and child.ignore_eos for child in children)
+    assert [parent_request.child_priority(index, 7) for index in range(3)] == [
+        -12,
+        -80,
+        -31,
+    ]
+
+
+def test_parent_request_replay_length_count_must_match_n() -> None:
+    params = SamplingParams(
+        n=2,
+        extra_args={"tailbon_replay_lengths": [10]},
+    )
+    try:
+        ParentRequest(make_request(params))
+    except ValueError as error:
+        assert "expected n=2" in str(error)
+    else:
+        raise AssertionError("Expected invalid replay lengths to fail")
+
+
 def make_request(sampling_params: SamplingParams) -> EngineCoreRequest:
     return EngineCoreRequest(
         request_id="parent_id",

@@ -1,0 +1,41 @@
+#!/bin/bash
+#PBS -N tailbon_n16_oracle
+#PBS -l select=1:ncpus=4:mem=32gb:ngpus=1
+#PBS -l walltime=16:00:00
+#PBS -j oe
+#PBS -J 0-2
+
+set -euo pipefail
+
+ROOT="${TAILBON_ROOT:-${PBS_O_WORKDIR:-$(pwd)}}"
+REPO_ROOT="${TAILBLEND_ROOT:-$(cd "$ROOT/../.." && pwd)}"
+cd "$ROOT"
+
+export CUDA_VISIBLE_DEVICES=0
+export VLLM_USE_FLASHINFER_SAMPLER="${VLLM_USE_FLASHINFER_SAMPLER:-0}"
+
+PYTHON="${PYTHON:-$REPO_ROOT/.venv-gpu/bin/python}"
+TRACE_ROOT="${TRACE_ROOT:-data/raw_traces/max_tokens_8192/bon16_seed0}"
+OUTPUT_BASE="${OUTPUT_BASE:-results/adaptive_tail_n_sweep/max_tokens_8192/groups_per_dataset_16/max_num_seqs_512/bon_n_16}"
+REPEAT=$(( ${PBS_ARRAY_INDEX:-${PBS_ARRAYID:-0}} + 1 ))
+OUTPUT_ROOT="$OUTPUT_BASE/repeat_$(printf '%02d' "$REPEAT")"
+MODE=adaptive_oracle_lpt
+
+mkdir -p "$OUTPUT_ROOT/logs"
+exec > >(tee -a "$OUTPUT_ROOT/logs/${MODE}.log") 2>&1
+
+echo "mode=$MODE bon_n=16 repeat=$REPEAT host=$(hostname) date=$(date -Is)"
+"$PYTHON" scripts/06_run_vllm_oracle.py \
+  --trace-root "$TRACE_ROOT" \
+  --prompt-root data/prompts \
+  --output "$OUTPUT_ROOT/${MODE}.json" \
+  --mode "$MODE" \
+  --max-num-seqs 512 \
+  --max-groups-per-dataset 16 \
+  --warmup-tokens 512 \
+  --probe-fraction 0.25 \
+  --kv-high-watermark 0.85 \
+  --kv-critical-watermark 0.95 \
+  --gpu-memory-utilization 0.90 \
+  --enable-prefix-caching \
+  --enforce-eager

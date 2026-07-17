@@ -1,0 +1,68 @@
+#!/bin/bash
+#PBS -N tailbon_n16_ablate
+#PBS -l select=1:ncpus=4:mem=32gb:ngpus=1
+#PBS -l walltime=16:00:00
+#PBS -j oe
+#PBS -J 0-5
+
+set -euo pipefail
+
+ROOT="${TAILBON_ROOT:-${PBS_O_WORKDIR:-$(pwd)}}"
+REPO_ROOT="${TAILBLEND_ROOT:-$(cd "$ROOT/../.." && pwd)}"
+cd "$ROOT"
+
+export CUDA_VISIBLE_DEVICES=0
+export VLLM_USE_FLASHINFER_SAMPLER="${VLLM_USE_FLASHINFER_SAMPLER:-0}"
+
+PYTHON="${PYTHON:-$REPO_ROOT/.venv-gpu/bin/python}"
+TRACE_ROOT="${TRACE_ROOT:-data/raw_traces/max_tokens_8192/bon16_seed0}"
+OUTPUT_BASE="${OUTPUT_BASE:-results/adaptive_tail_n_sweep/max_tokens_8192/groups_per_dataset_16/max_num_seqs_512/bon_n_16}"
+MAX_NUM_SEQS="${MAX_NUM_SEQS:-512}"
+MAX_GROUPS_PER_DATASET="${MAX_GROUPS_PER_DATASET:-16}"
+WARMUP_TOKENS="${WARMUP_TOKENS:-512}"
+PROBE_FRACTION="${PROBE_FRACTION:-0.25}"
+KV_HIGH_WATERMARK="${KV_HIGH_WATERMARK:-0.85}"
+KV_CRITICAL_WATERMARK="${KV_CRITICAL_WATERMARK:-0.95}"
+GPU_MEMORY_UTILIZATION="${GPU_MEMORY_UTILIZATION:-0.90}"
+
+MODES=(adaptive_width_fcfs adaptive_oracle_lpt)
+TASK_ID="${PBS_ARRAY_INDEX:-${PBS_ARRAYID:-0}}"
+MODE_INDEX=$((TASK_ID % ${#MODES[@]}))
+REPEAT=$((TASK_ID / ${#MODES[@]} + 1))
+MODE="${MODES[$MODE_INDEX]}"
+OUTPUT_ROOT="$OUTPUT_BASE/repeat_$(printf '%02d' "$REPEAT")"
+
+mkdir -p "$OUTPUT_ROOT/logs"
+exec > >(tee -a "$OUTPUT_ROOT/logs/${MODE}.log") 2>&1
+
+cat > "$OUTPUT_ROOT/${MODE}.job.env" <<EOF
+job_id=${PBS_JOBID:-local}
+array_index=$TASK_ID
+mode=$MODE
+bon_n=16
+repeat=$REPEAT
+trace_root=$TRACE_ROOT
+max_groups_per_dataset=$MAX_GROUPS_PER_DATASET
+max_num_seqs=$MAX_NUM_SEQS
+warmup_tokens=$WARMUP_TOKENS
+probe_fraction=$PROBE_FRACTION
+kv_high_watermark=$KV_HIGH_WATERMARK
+kv_critical_watermark=$KV_CRITICAL_WATERMARK
+gpu_memory_utilization=$GPU_MEMORY_UTILIZATION
+EOF
+
+echo "mode=$MODE bon_n=16 repeat=$REPEAT host=$(hostname) date=$(date -Is)"
+"$PYTHON" scripts/06_run_vllm_oracle.py \
+  --trace-root "$TRACE_ROOT" \
+  --prompt-root data/prompts \
+  --output "$OUTPUT_ROOT/${MODE}.json" \
+  --mode "$MODE" \
+  --max-num-seqs "$MAX_NUM_SEQS" \
+  --max-groups-per-dataset "$MAX_GROUPS_PER_DATASET" \
+  --warmup-tokens "$WARMUP_TOKENS" \
+  --probe-fraction "$PROBE_FRACTION" \
+  --kv-high-watermark "$KV_HIGH_WATERMARK" \
+  --kv-critical-watermark "$KV_CRITICAL_WATERMARK" \
+  --gpu-memory-utilization "$GPU_MEMORY_UTILIZATION" \
+  --enable-prefix-caching \
+  --enforce-eager

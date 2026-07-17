@@ -71,6 +71,7 @@ class WorkloadRequest:
     arrival_s: float
     bon_n: int
     sampling_seed: int | None = None
+    replay_lengths: tuple[int, ...] | None = None
 
 
 @dataclass
@@ -251,7 +252,52 @@ def load_jsonl_prompts(path: Path, limit: int) -> list[str]:
 
 def build_workload(args: argparse.Namespace) -> list[WorkloadRequest]:
     rng = random.Random(args.workload_seed)
-    if args.prompt_jsonl:
+    replay_lengths: list[tuple[int, ...]] | None = None
+    replay_sampling_seeds: list[int] | None = None
+    if args.replay_trace:
+        if args.serial_fraction != 0.0:
+            raise ValueError("--replay-trace does not support --serial-fraction")
+        replay_path = Path(args.replay_trace)
+        replay_payload = json.loads(replay_path.read_text(encoding="utf-8"))
+        if replay_payload.get("format") != "tail_blend_length_replay_v1":
+            raise ValueError(f"Unsupported replay trace: {replay_path}")
+        if not replay_payload.get("complete"):
+            raise ValueError(f"Replay trace is incomplete: {replay_path}")
+        requests = replay_payload.get("requests", [])[: args.num_requests]
+        if len(requests) < args.num_requests:
+            raise ValueError(
+                f"Replay contains {len(requests)} requests, need {args.num_requests}."
+            )
+        metadata = replay_payload.get("metadata", {})
+        generated_bon = int(metadata.get("generated_bon", len(requests[0]["branches"])))
+        if args.bon_n > generated_bon:
+            raise ValueError(
+                f"Requested n={args.bon_n}, replay only contains n={generated_bon}"
+            )
+        prompt_path = args.prompt_jsonl or metadata.get("prompt_jsonl")
+        if not prompt_path:
+            raise ValueError("Replay metadata has no prompt_jsonl; pass --prompt-jsonl")
+        prompts = load_jsonl_prompts(Path(prompt_path), args.num_requests)
+        if len(prompts) < args.num_requests:
+            raise ValueError(
+                f"Only found {len(prompts)} replay prompts, need {args.num_requests}."
+            )
+        replay_lengths = [
+            tuple(
+                int(branch["target_tokens"])
+                for branch in request["branches"][: args.bon_n]
+            )
+            for request in requests
+        ]
+        if any(len(lengths) != args.bon_n for lengths in replay_lengths):
+            raise ValueError("Replay request has fewer branches than --bon-n")
+        base_seed = int(metadata.get("base_sampling_seed", 0))
+        seed_stride = int(metadata.get("sampling_seed_stride", 100000))
+        replay_sampling_seeds = [
+            base_seed + int(request["request_index"]) * seed_stride
+            for request in requests
+        ]
+    elif args.prompt_jsonl:
         prompts = load_jsonl_prompts(Path(args.prompt_jsonl), args.num_requests)
         if len(prompts) < args.num_requests:
             raise ValueError(
@@ -291,10 +337,15 @@ def build_workload(args: argparse.Namespace) -> list[WorkloadRequest]:
             arrival_s=arrivals[i],
             bon_n=1 if i in serial_indices else args.bon_n,
             sampling_seed=(
-                None
-                if args.sampling_seed is None
-                else args.sampling_seed + i * args.sampling_seed_stride
+                replay_sampling_seeds[i]
+                if replay_sampling_seeds is not None
+                else (
+                    None
+                    if args.sampling_seed is None
+                    else args.sampling_seed + i * args.sampling_seed_stride
+                )
             ),
+            replay_lengths=(replay_lengths[i] if replay_lengths is not None else None),
         )
         for i, prompt in enumerate(prompts)
     ]
@@ -367,7 +418,12 @@ def configure_mode_env(mode: str, args: argparse.Namespace) -> None:
     os.environ["VLLM_TAIL_BLEND_ADMISSION_MODE"] = args.tail_blend_admission_mode
 
 
-def make_sampling_params(args: argparse.Namespace, bon_n: int, seed: int | None = None):
+def make_sampling_params(
+    args: argparse.Namespace,
+    bon_n: int,
+    seed: int | None = None,
+    replay_lengths: tuple[int, ...] | None = None,
+):
     from vllm import SamplingParams
     from vllm.sampling_params import RequestOutputKind
 
@@ -378,7 +434,20 @@ def make_sampling_params(args: argparse.Namespace, bon_n: int, seed: int | None 
         ignore_eos=args.ignore_eos,
         seed=seed,
         detokenize=not args.disable_detokenize,
-        output_kind=RequestOutputKind.DELTA,
+        # Exact replay evaluates batch/parent completion and scheduler state.
+        # FINAL_ONLY also provides an end-to-end token-count assertion; DELTA
+        # output can coalesce/drop intermediate client-visible chunks under
+        # asynchronous scheduling even though the engine computed the tokens.
+        output_kind=(
+            RequestOutputKind.FINAL_ONLY
+            if replay_lengths is not None
+            else RequestOutputKind.DELTA
+        ),
+        extra_args=(
+            {"tailbon_replay_lengths": list(replay_lengths)}
+            if replay_lengths is not None
+            else None
+        ),
     )
 
 
@@ -430,6 +499,20 @@ def get_preemption_stats(engine: Any) -> dict[str, float]:
             "adaptive_prefill_aware_count": 0.0,
             "adaptive_full_prefix_guard_count": 0.0,
         }
+
+
+def get_scheduler_state(engine: Any) -> tuple[float, int, int] | None:
+    try:
+        core_client = engine.engine_core
+        engine_core = getattr(core_client, "engine_core", None)
+        scheduler = getattr(engine_core, "scheduler", None)
+        return (
+            float(scheduler.kv_cache_manager.usage),
+            len(scheduler.running),
+            len(scheduler.waiting),
+        )
+    except Exception:
+        return None
 
 
 def get_taper_latency_profile(
@@ -530,7 +613,7 @@ def run_one_mode(args: argparse.Namespace) -> dict[str, Any]:
     engine = LLMEngine.from_engine_args(engine_args, enable_multiprocessing=False)
     workload = build_workload(args)
     sampling_params_by_bon = {}
-    if args.sampling_seed is None:
+    if args.sampling_seed is None and not args.replay_trace:
         sampling_params_by_bon = {
             bon_n: make_sampling_params(args, bon_n)
             for bon_n in sorted({item.bon_n for item in workload})
@@ -546,6 +629,11 @@ def run_one_mode(args: argparse.Namespace) -> dict[str, Any]:
 
     traces: dict[str, RequestTrace] = {}
     next_request_idx = 0
+    scheduler_steps = 0
+    kv_pressure_steps = 0
+    peak_kv_cache_usage = 0.0
+    max_running_requests = 0
+    max_waiting_requests = 0
     start_time = time.perf_counter()
 
     while next_request_idx < len(workload) or engine.has_unfinished_requests():
@@ -563,8 +651,13 @@ def run_one_mode(args: argparse.Namespace) -> dict[str, Any]:
                 item.request_id,
                 item.prompt,
                 sampling_params_by_bon[item.bon_n]
-                if item.sampling_seed is None
-                else make_sampling_params(args, item.bon_n, item.sampling_seed),
+                if item.sampling_seed is None and item.replay_lengths is None
+                else make_sampling_params(
+                    args,
+                    item.bon_n,
+                    item.sampling_seed,
+                    item.replay_lengths,
+                ),
                 arrival_time=scheduler_arrival_time,
             )
             traces[item.request_id] = RequestTrace(
@@ -585,6 +678,14 @@ def run_one_mode(args: argparse.Namespace) -> dict[str, Any]:
                 output_time = time.perf_counter()
                 trace = traces[request_output.request_id]
                 update_trace_from_output(trace, request_output, output_time)
+            scheduler_state = get_scheduler_state(engine)
+            if scheduler_state is not None:
+                usage, num_running, num_waiting = scheduler_state
+                scheduler_steps += 1
+                peak_kv_cache_usage = max(peak_kv_cache_usage, usage)
+                kv_pressure_steps += int(usage >= 0.9)
+                max_running_requests = max(max_running_requests, num_running)
+                max_waiting_requests = max(max_waiting_requests, num_waiting)
         elif next_request_idx < len(workload):
             next_arrival = workload[next_request_idx].arrival_s
             sleep_s = max(
@@ -597,10 +698,36 @@ def run_one_mode(args: argparse.Namespace) -> dict[str, Any]:
     end_time = time.perf_counter()
     duration_s = end_time - start_time
     preemption_stats = get_preemption_stats(engine)
+    preemption_stats.update(
+        {
+            "scheduler_steps": float(scheduler_steps),
+            "kv_pressure_steps": float(kv_pressure_steps),
+            "peak_kv_cache_usage": peak_kv_cache_usage,
+            "max_running_requests": float(max_running_requests),
+            "max_waiting_requests": float(max_waiting_requests),
+        }
+    )
     taper_latency_profile = get_taper_latency_profile(engine, args)
 
     records = [trace_to_record(t, args) for t in traces.values()]
     metrics = compute_metrics(records, duration_s, preemption_stats, args)
+    replay_expected_tokens = sum(sum(item.replay_lengths or ()) for item in workload)
+    if replay_expected_tokens:
+        replay_actual_tokens = sum(int(record["output_tokens"]) for record in records)
+        metrics["replay_expected_output_tokens"] = float(replay_expected_tokens)
+        metrics["replay_actual_output_tokens"] = float(replay_actual_tokens)
+        metrics["replay_output_token_delta"] = float(
+            replay_actual_tokens - replay_expected_tokens
+        )
+        metrics["replay_exact_match"] = float(
+            replay_actual_tokens == replay_expected_tokens
+        )
+        if replay_actual_tokens != replay_expected_tokens:
+            logger.error(
+                "Exact replay mismatch: expected %d output tokens, observed %d",
+                replay_expected_tokens,
+                replay_actual_tokens,
+            )
     result = {
         "mode": mode,
         "config": {
@@ -641,6 +768,7 @@ def run_one_mode(args: argparse.Namespace) -> dict[str, Any]:
             "tail_blend_admission_mode": args.tail_blend_admission_mode,
             "parallel_slo_mode": args.parallel_slo_mode,
             "workload_seed": args.workload_seed,
+            "replay_trace": args.replay_trace,
         },
         "metrics": metrics,
         "requests": records,
@@ -652,6 +780,11 @@ def run_one_mode(args: argparse.Namespace) -> dict[str, Any]:
         write_csv(Path(args.raw_csv), records)
     if args.result_json:
         write_json(Path(args.result_json), result)
+    if args.replay_trace and metrics.get("replay_exact_match") != 1.0:
+        raise RuntimeError(
+            "Exact replay output-token validation failed; result JSON was "
+            "written for diagnosis."
+        )
     if args.write_taper_latency_profile:
         if taper_latency_profile is None:
             raise RuntimeError("No TAPER scheduler profile was available to write.")
@@ -741,6 +874,22 @@ def compute_metrics(
             preemption_stats["preempted_computed_tokens"]
         ),
         "preempted_output_tokens": float(preemption_stats["preempted_output_tokens"]),
+        "scheduler_steps": float(preemption_stats.get("scheduler_steps", 0.0)),
+        "kv_pressure_steps": float(preemption_stats.get("kv_pressure_steps", 0.0)),
+        "kv_pressure_step_rate_pct": (
+            100.0
+            * preemption_stats.get("kv_pressure_steps", 0.0)
+            / max(preemption_stats.get("scheduler_steps", 0.0), 1.0)
+        ),
+        "peak_kv_cache_usage_pct": (
+            100.0 * preemption_stats.get("peak_kv_cache_usage", 0.0)
+        ),
+        "max_running_requests": float(
+            preemption_stats.get("max_running_requests", 0.0)
+        ),
+        "max_waiting_requests": float(
+            preemption_stats.get("max_waiting_requests", 0.0)
+        ),
         "adaptive_default_count": float(preemption_stats["adaptive_default_count"]),
         "adaptive_full_count": float(preemption_stats["adaptive_full_count"]),
         "adaptive_prefill_aware_count": float(
@@ -1055,6 +1204,15 @@ def add_cli_args(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument("--num-requests", type=int, default=32)
+    parser.add_argument(
+        "--replay-trace",
+        type=str,
+        default=None,
+        help=(
+            "Exact-length TailBlend trace. The first --bon-n branch lengths "
+            "of each parent are replayed through the real vLLM engine."
+        ),
+    )
     parser.add_argument(
         "--request-rate",
         type=float,

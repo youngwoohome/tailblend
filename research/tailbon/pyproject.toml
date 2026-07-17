@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tailbon"
+version = "0.1.0"
+description = "Trace-driven tail-aware scheduling research for parallel LLM inference"
+requires-python = ">=3.10"
+
+[project.optional-dependencies]
+predictor = ["scikit-learn>=1.5", "scipy>=1.13"]
+
+[tool.setuptools.packages.find]
+include = ["tailbon*"]

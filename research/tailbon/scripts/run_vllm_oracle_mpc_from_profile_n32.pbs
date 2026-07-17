@@ -1,0 +1,72 @@
+#!/bin/bash
+#PBS -N tb_oracle_mpc
+#PBS -l select=1:ncpus=4:mem=32gb:ngpus=1
+#PBS -l walltime=08:00:00
+#PBS -j oe
+
+set -euo pipefail
+
+ROOT="${TAILBON_ROOT:-${PBS_O_WORKDIR:-$(pwd)}}"
+REPO_ROOT="${TAILBLEND_ROOT:-$(cd "$ROOT/../.." && pwd)}"
+cd "$ROOT"
+export CUDA_VISIBLE_DEVICES=0
+export VLLM_USE_FLASHINFER_SAMPLER="${VLLM_USE_FLASHINFER_SAMPLER:-0}"
+
+PYTHON="${PYTHON:-$REPO_ROOT/.venv-gpu/bin/python}"
+TRACE_ROOT="${TRACE_ROOT:-data/raw_traces/max_tokens_8192/bon32_seed0}"
+PROFILE="${PROFILE:-results/clairvoyant_mpc/max_tokens_8192/bon_n_32/groups_per_dataset_08/max_num_seqs_512/run_01/step_cost_model_binned.json}"
+OUTPUT_ROOT="${OUTPUT_ROOT:-results/oracle_mpc_eval/max_tokens_8192/bon_n_32/groups_per_dataset_08/max_num_seqs_512/run_01}"
+MAX_NUM_SEQS="${MAX_NUM_SEQS:-512}"
+MAX_GROUPS_PER_DATASET="${MAX_GROUPS_PER_DATASET:-8}"
+
+if [[ ! -f "$PROFILE" ]]; then
+  echo "missing calibrated MPC profile: $PROFILE" >&2
+  exit 1
+fi
+"$PYTHON" -c "import json; p=json.load(open('$PROFILE')); assert p['gate']['passed']"
+
+POLICIES=(fcfs step_090 oracle_mpc_h16 oracle_mpc_h32 step_090_post)
+mkdir -p "$OUTPUT_ROOT/logs"
+for POLICY in "${POLICIES[@]}"; do
+  MODE=adaptive_width_fcfs
+  HORIZON=32
+  if [[ "$POLICY" == "fcfs" ]]; then
+    MODE=fcfs
+  elif [[ "$POLICY" == oracle_mpc_* ]]; then
+    MODE=oracle_mpc
+    HORIZON="${POLICY#oracle_mpc_h}"
+  fi
+  OUTPUT="$OUTPUT_ROOT/${POLICY}.json"
+  if [[ -f "$OUTPUT" ]]; then
+    echo "refusing to overwrite existing result: $OUTPUT" >&2
+    exit 1
+  fi
+  args=(
+    "$PYTHON" scripts/06_run_vllm_oracle.py
+    --trace-root "$TRACE_ROOT"
+    --prompt-root data/prompts
+    --output "$OUTPUT"
+    --mode "$MODE"
+    --max-num-seqs "$MAX_NUM_SEQS"
+    --max-groups-per-dataset "$MAX_GROUPS_PER_DATASET"
+    --gpu-memory-utilization 0.90
+    --kv-high-watermark 0.90
+    --kv-critical-watermark 1.00
+    --width-curve step
+    --enable-prefix-caching
+    --enforce-eager
+  )
+  if [[ "$MODE" == "oracle_mpc" ]]; then
+    args+=(
+      --mpc-profile "$PROFILE"
+      --mpc-horizon-tokens "$HORIZON"
+      --mpc-replan-interval 8
+    )
+  fi
+  "${args[@]}" > >(tee -a "$OUTPUT_ROOT/logs/${POLICY}.log") 2>&1
+done
+
+"$PYTHON" scripts/25_analyze_oracle_mpc.py \
+  --result-root "$OUTPUT_ROOT" \
+  --output "$OUTPUT_ROOT/oracle_mpc_analysis.json" \
+  > >(tee -a "$OUTPUT_ROOT/logs/analyze_oracle_mpc.log") 2>&1

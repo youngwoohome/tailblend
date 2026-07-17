@@ -52,7 +52,11 @@ from vllm.v1.core.sched.request_queue import (
 from vllm.v1.core.sched.tail_blend_controller import TailBlendController
 from vllm.v1.core.sched.utils import check_stop, remove_all
 from vllm.v1.engine import EngineCoreEventType, EngineCoreOutput, EngineCoreOutputs
-from vllm.v1.kv_cache_interface import KVCacheConfig
+from vllm.v1.kv_cache_interface import (
+    FullAttentionSpec,
+    KVCacheConfig,
+    MambaSpec,
+)
 from vllm.v1.metrics.perf import ModelMetrics, PerfStats
 from vllm.v1.metrics.stats import PrefixCacheStats, SchedulerStats
 from vllm.v1.outputs import DraftTokenIds, KVConnectorOutput, ModelRunnerOutput
@@ -322,6 +326,95 @@ class Scheduler(SchedulerInterface):
                 "'ttft_cost_guarded', got "
                 f"{self.tail_blend_admission_mode!r}."
             )
+        self.tail_blend_active_target = max(0, envs.VLLM_TAIL_BLEND_ACTIVE_TARGET)
+        self.tail_blend_auto_active_set = envs.VLLM_TAIL_BLEND_AUTO_ACTIVE_SET
+        self.tail_blend_active_selection = envs.VLLM_TAIL_BLEND_ACTIVE_SELECTION
+        if self.tail_blend_active_selection not in (
+            "fcfs",
+            "epoch_reservation",
+            "release_aware_epoch",
+            "epoch_oracle_gross",
+            "epoch_oracle_net",
+            "reactive_tail",
+            "oracle_total_length",
+            "oracle_remaining_lpt",
+            "oracle_remaining_spt",
+            "oracle_release_efficiency",
+            "boundary_safe_rank",
+            "slack_headroom",
+            "cost_aware_oracle",
+            "oracle_mpc",
+            "oracle_event_mpc",
+            "boundary_aware",
+            "boundary_sibling_survival",
+            "predictive_fcfs",
+            "predictive_oracle_release",
+        ):
+            raise ValueError(
+                "VLLM_TAIL_BLEND_ACTIVE_SELECTION must be 'fcfs', "
+                "'epoch_reservation', "
+                "'release_aware_epoch', "
+                "'epoch_oracle_gross', 'epoch_oracle_net', "
+                "'reactive_tail', 'oracle_total_length', "
+                "'oracle_remaining_lpt', 'oracle_remaining_spt', "
+                "'oracle_release_efficiency', 'boundary_safe_rank', "
+                "'slack_headroom', "
+                "'cost_aware_oracle', 'oracle_mpc', 'oracle_event_mpc', or "
+                "'boundary_aware', 'boundary_sibling_survival', "
+                "'predictive_fcfs', or "
+                "'predictive_oracle_release', got "
+                f"{self.tail_blend_active_selection!r}."
+            )
+        self.tail_blend_min_active_target = max(
+            1, envs.VLLM_TAIL_BLEND_MIN_ACTIVE_TARGET
+        )
+        self.tail_blend_warmup_tokens = max(0, envs.VLLM_TAIL_BLEND_WARMUP_TOKENS)
+        self.tail_blend_probe_fraction = max(
+            0.0, min(1.0, envs.VLLM_TAIL_BLEND_PROBE_FRACTION)
+        )
+        self.tail_blend_parent_locality = envs.VLLM_TAIL_BLEND_PARENT_LOCALITY
+        self.tail_blend_kv_high_watermark = max(
+            0.0, min(1.0, envs.VLLM_TAIL_BLEND_KV_HIGH_WATERMARK)
+        )
+        self.tail_blend_oracle_tail_quota = max(
+            0.0, min(1.0, envs.VLLM_TAIL_BLEND_ORACLE_TAIL_QUOTA)
+        )
+        self.tail_blend_kv_critical_watermark = max(
+            self.tail_blend_kv_high_watermark,
+            min(1.0, envs.VLLM_TAIL_BLEND_KV_CRITICAL_WATERMARK),
+        )
+        self.tail_blend_width_curve = envs.VLLM_TAIL_BLEND_WIDTH_CURVE
+        if self.tail_blend_width_curve not in ("linear", "quadratic", "step"):
+            raise ValueError(
+                "VLLM_TAIL_BLEND_WIDTH_CURVE must be 'linear', 'quadratic', "
+                f"or 'step', got {self.tail_blend_width_curve!r}."
+            )
+        self.tail_blend_width_trigger = envs.VLLM_TAIL_BLEND_WIDTH_TRIGGER
+        if self.tail_blend_width_trigger not in (
+            "utilization",
+            "burst",
+            "headroom",
+        ):
+            raise ValueError(
+                "VLLM_TAIL_BLEND_WIDTH_TRIGGER must be 'utilization', 'burst', "
+                f"or 'headroom', got {self.tail_blend_width_trigger!r}."
+            )
+        self.tail_blend_burst_horizon_tokens = max(
+            1, envs.VLLM_TAIL_BLEND_BURST_HORIZON_TOKENS
+        )
+        self.tail_blend_release_quota = max(
+            0.0, min(1.0, envs.VLLM_TAIL_BLEND_RELEASE_QUOTA)
+        )
+        self.tail_blend_mpc_profile_path = envs.VLLM_TAIL_BLEND_MPC_PROFILE_PATH
+        self.tail_blend_mpc_horizon_tokens = max(
+            1, envs.VLLM_TAIL_BLEND_MPC_HORIZON_TOKENS
+        )
+        self.tail_blend_mpc_replan_interval = max(
+            1, envs.VLLM_TAIL_BLEND_MPC_REPLAN_INTERVAL
+        )
+        self.tail_blend_mpc_uncertainty_multiplier = max(
+            0.0, envs.VLLM_TAIL_BLEND_MPC_UNCERTAINTY_MULTIPLIER
+        )
         # Backward-compatible aliases for existing experiment scripts.
         self.eager_tail_blend_pilot_k = self.tail_blend_pilot_k
         self.eager_tail_blend_preemption = self.tail_blend_preemption
@@ -368,6 +461,8 @@ class Scheduler(SchedulerInterface):
         self.num_cumulative_predictor_preemptions = 0
         self.num_cumulative_preempted_computed_tokens = 0
         self.num_cumulative_preempted_output_tokens = 0
+        self._last_hybrid_boundary_stats: dict[str, int | float] = {}
+        self._last_hybrid_admission_planning_ms = 0.0
 
     def _mamba_block_aligned_split(
         self,
@@ -418,6 +513,30 @@ class Scheduler(SchedulerInterface):
                 # prefill the last few tokens
                 pass
         return num_new_tokens
+
+    def _crosses_hybrid_cache_boundary(
+        self,
+        request: Request,
+        num_new_tokens: int | None = None,
+    ) -> bool:
+        if not self.need_mamba_block_aligned_split:
+            return False
+        if num_new_tokens is None:
+            num_new_tokens = max(
+                0,
+                request.num_tokens_with_spec
+                + request.num_output_placeholders
+                - request.num_computed_tokens,
+            )
+            num_new_tokens = min(num_new_tokens, self.num_lookahead_tokens + 1)
+        if num_new_tokens <= 0:
+            return False
+        block_size = self.cache_config.block_size
+        before_blocks = (request.num_computed_tokens + block_size - 1) // block_size
+        after_blocks = (
+            request.num_computed_tokens + num_new_tokens + block_size - 1
+        ) // block_size
+        return after_blocks > before_blocks
 
     @staticmethod
     def _taper_plus_group_id(request: Request) -> str:
@@ -932,9 +1051,38 @@ class Scheduler(SchedulerInterface):
         scheduled_timestamp = time.monotonic()
 
         self.kv_cache_manager.new_step_starts()
+        hybrid_free_blocks_before = self.kv_cache_manager.get_remaining_free_blocks()
+        hybrid_boundary_attempted = 0
+        hybrid_boundary_scheduled = 0
+        hybrid_boundary_parent_counts: dict[str, int] = defaultdict(int)
+        hybrid_decode_allocation_failures = 0
+        hybrid_boundary_allocation_failures = 0
+        hybrid_boundary_new_cache_blocks = 0
+        hybrid_boundary_new_full_attention_blocks = 0
+        hybrid_boundary_new_mamba_blocks = 0
+        hybrid_decode_new_cache_blocks = 0
+        hybrid_decode_new_full_attention_blocks = 0
+        hybrid_decode_new_mamba_blocks = 0
+        hybrid_decode_scheduled = 0
+        hybrid_decode_contexts: list[int] = []
+        hybrid_decode_remaining_sum = 0
+        hybrid_decode_remaining_max = 0
+        hybrid_boundary_candidates_before_admission = 0
+        hybrid_boundary_candidate_parent_counts: dict[str, int] = defaultdict(int)
+        for request in self.running:
+            if self._is_taper_plus_decode_candidate(
+                request
+            ) and self._crosses_hybrid_cache_boundary(request):
+                hybrid_boundary_candidates_before_admission += 1
+                parent_id = request.external_req_id or request.request_id
+                hybrid_boundary_candidate_parent_counts[parent_id] += 1
+        admission_planning_start = time.perf_counter()
         taper_plus_admitted_running_req_ids = (
             self._get_taper_plus_admitted_running_req_ids(token_budget)
         )
+        self._last_hybrid_admission_planning_ms = (
+            time.perf_counter() - admission_planning_start
+        ) * 1000.0
         taper_plus_log_counts = (0, 0, 0, 0, 0)
         if self.taper_plus_log_step_stats:
             taper_plus_log_counts = self._get_taper_plus_admission_log_counts(
@@ -1024,6 +1172,17 @@ class Scheduler(SchedulerInterface):
                 req_index += 1
                 continue
 
+            is_decode_request = self._is_taper_plus_decode_candidate(request)
+            crosses_hybrid_boundary = False
+            if is_decode_request:
+                crosses_hybrid_boundary = self._crosses_hybrid_cache_boundary(
+                    request, num_new_tokens
+                )
+                if crosses_hybrid_boundary:
+                    hybrid_boundary_attempted += 1
+                    parent_id = request.external_req_id or request.request_id
+                    hybrid_boundary_parent_counts[parent_id] += 1
+
             # Schedule newly needed KV blocks for the request.
             with record_function_or_nullcontext("schedule: allocate_slots"):
                 while True:
@@ -1036,6 +1195,11 @@ class Scheduler(SchedulerInterface):
                     if new_blocks is not None:
                         # The request can be scheduled.
                         break
+
+                    if is_decode_request:
+                        hybrid_decode_allocation_failures += 1
+                    if crosses_hybrid_boundary:
+                        hybrid_boundary_allocation_failures += 1
 
                     # The request cannot be scheduled. Preempt one running
                     # request to make room.
@@ -1091,6 +1255,44 @@ class Scheduler(SchedulerInterface):
             request_id = request.request_id
             req_to_new_blocks[request_id] = new_blocks
             num_scheduled_tokens[request_id] = num_new_tokens
+            if is_decode_request:
+                hybrid_decode_scheduled += 1
+                decode_context = request.num_computed_tokens + num_new_tokens
+                hybrid_decode_contexts.append(decode_context)
+                decode_remaining = max(
+                    0, request.max_tokens - request.num_output_tokens
+                )
+                hybrid_decode_remaining_sum += decode_remaining
+                hybrid_decode_remaining_max = max(
+                    hybrid_decode_remaining_max, decode_remaining
+                )
+                new_cache_blocks = sum(
+                    1
+                    for group in new_blocks.blocks
+                    for block in group
+                    if not block.is_null
+                )
+                hybrid_decode_new_cache_blocks += new_cache_blocks
+                new_full_attention_blocks = 0
+                new_mamba_blocks = 0
+                for group_blocks, cache_group in zip(
+                    new_blocks.blocks,
+                    self.kv_cache_config.kv_cache_groups,
+                ):
+                    group_block_count = sum(not block.is_null for block in group_blocks)
+                    if isinstance(cache_group.kv_cache_spec, FullAttentionSpec):
+                        new_full_attention_blocks += group_block_count
+                    elif isinstance(cache_group.kv_cache_spec, MambaSpec):
+                        new_mamba_blocks += group_block_count
+                hybrid_decode_new_full_attention_blocks += new_full_attention_blocks
+                hybrid_decode_new_mamba_blocks += new_mamba_blocks
+                if crosses_hybrid_boundary:
+                    hybrid_boundary_scheduled += 1
+                    hybrid_boundary_new_cache_blocks += new_cache_blocks
+                    hybrid_boundary_new_full_attention_blocks += (
+                        new_full_attention_blocks
+                    )
+                    hybrid_boundary_new_mamba_blocks += new_mamba_blocks
             token_budget -= num_new_tokens
             req_index += 1
 
@@ -1148,7 +1350,9 @@ class Scheduler(SchedulerInterface):
                 request_queue = self._select_waiting_queue_for_scheduling()
                 assert request_queue is not None
 
-                request = request_queue.peek_request()
+                request = self.tail_blend_controller.select_waiting_request(
+                    request_queue
+                )
                 request_id = request.request_id
 
                 defer_for_tail_blend = (
@@ -1164,7 +1368,9 @@ class Scheduler(SchedulerInterface):
                     defer_for_tail_blend
                     or self.bon_taper_controller.should_defer_waiting_request(request)
                 ):
-                    request_queue.pop_request()
+                    self.tail_blend_controller.remove_selected_waiting_request(
+                        request_queue, request
+                    )
                     step_skipped_waiting.prepend_request(request)
                     continue
 
@@ -1177,7 +1383,9 @@ class Scheduler(SchedulerInterface):
                             "%s is still in WAITING_FOR_REMOTE_KVS state.",
                             request_id,
                         )
-                    request_queue.pop_request()
+                    self.tail_blend_controller.remove_selected_waiting_request(
+                        request_queue, request
+                    )
                     step_skipped_waiting.prepend_request(request)
                     continue
 
@@ -1192,7 +1400,9 @@ class Scheduler(SchedulerInterface):
                     )
                 ):
                     # Scheduling would exceed max_loras, skip.
-                    request_queue.pop_request()
+                    self.tail_blend_controller.remove_selected_waiting_request(
+                        request_queue, request
+                    )
                     step_skipped_waiting.prepend_request(request)
                     continue
 
@@ -1223,7 +1433,9 @@ class Scheduler(SchedulerInterface):
                             # The request cannot be scheduled because
                             # the KVConnector couldn't determine
                             # the number of matched tokens.
-                            request_queue.pop_request()
+                            self.tail_blend_controller.remove_selected_waiting_request(
+                                request_queue, request
+                            )
                             step_skipped_waiting.prepend_request(request)
                             continue
 
@@ -1383,7 +1595,10 @@ class Scheduler(SchedulerInterface):
                             preempted=request.num_preemptions > 0,
                         )
 
-                request = request_queue.pop_request()
+                request = self.tail_blend_controller.remove_selected_waiting_request(
+                    request_queue, request
+                )
+                self.tail_blend_controller.observe_waiting_admission(request)
                 if load_kv_async:
                     # If loading async, allocate memory and put request
                     # into the WAITING_FOR_REMOTE_KV state.
@@ -1501,6 +1716,69 @@ class Scheduler(SchedulerInterface):
         # Record the request ids that were scheduled in this step.
         self.prev_step_scheduled_req_ids.clear()
         self.prev_step_scheduled_req_ids.update(num_scheduled_tokens.keys())
+
+        hybrid_decode_contexts.sort()
+
+        def hybrid_context_percentile(q: float) -> float:
+            if not hybrid_decode_contexts:
+                return 0.0
+            position = q * (len(hybrid_decode_contexts) - 1)
+            lower = int(position)
+            upper = min(lower + 1, len(hybrid_decode_contexts) - 1)
+            weight = position - lower
+            return (
+                hybrid_decode_contexts[lower] * (1.0 - weight)
+                + hybrid_decode_contexts[upper] * weight
+            )
+
+        self._last_hybrid_boundary_stats = {
+            "cache_block_size": (
+                self.cache_config.block_size
+                if self.need_mamba_block_aligned_split
+                else 0
+            ),
+            "boundary_candidates_before_admission": (
+                hybrid_boundary_candidates_before_admission
+            ),
+            "boundary_candidate_parents_before_admission": len(
+                hybrid_boundary_candidate_parent_counts
+            ),
+            "boundary_max_parent_width_before_admission": max(
+                hybrid_boundary_candidate_parent_counts.values(), default=0
+            ),
+            "boundary_attempted": hybrid_boundary_attempted,
+            "boundary_scheduled": hybrid_boundary_scheduled,
+            "boundary_parents": len(hybrid_boundary_parent_counts),
+            "boundary_max_parent_width": max(
+                hybrid_boundary_parent_counts.values(), default=0
+            ),
+            "decode_allocation_failures": hybrid_decode_allocation_failures,
+            "boundary_allocation_failures": (hybrid_boundary_allocation_failures),
+            "boundary_new_cache_blocks": hybrid_boundary_new_cache_blocks,
+            "boundary_new_full_attention_blocks": (
+                hybrid_boundary_new_full_attention_blocks
+            ),
+            "boundary_new_mamba_blocks": hybrid_boundary_new_mamba_blocks,
+            "decode_new_cache_blocks": hybrid_decode_new_cache_blocks,
+            "decode_new_full_attention_blocks": (
+                hybrid_decode_new_full_attention_blocks
+            ),
+            "decode_new_mamba_blocks": hybrid_decode_new_mamba_blocks,
+            "decode_scheduled": hybrid_decode_scheduled,
+            "decode_context_mean": (
+                sum(hybrid_decode_contexts) / len(hybrid_decode_contexts)
+                if hybrid_decode_contexts
+                else 0.0
+            ),
+            "decode_context_p50": hybrid_context_percentile(0.50),
+            "decode_context_p90": hybrid_context_percentile(0.90),
+            "decode_context_max": max(hybrid_decode_contexts, default=0),
+            "decode_remaining_sum": hybrid_decode_remaining_sum,
+            "decode_remaining_max": hybrid_decode_remaining_max,
+            "step_preemptions": len(preempted_reqs),
+            "free_blocks_before": hybrid_free_blocks_before,
+            "free_blocks_after": (self.kv_cache_manager.get_remaining_free_blocks()),
+        }
 
         new_block_ids_to_zero = (
             (self.kv_cache_manager.take_new_block_ids() or None)
@@ -2623,11 +2901,113 @@ class Scheduler(SchedulerInterface):
         connector_stats_payload = (
             kv_connector_stats.data if kv_connector_stats else None
         )
+        hybrid_stats = self._last_hybrid_boundary_stats
+        boundary_policy_stats = self.tail_blend_controller.last_boundary_admission_stats
+        regime_tail_stats = self.tail_blend_controller.regime_tail_admission_stats
         return SchedulerStats(
             num_running_reqs=len(self.running),
             num_waiting_reqs=len(self.waiting),
             num_skipped_waiting_reqs=len(self.skipped_waiting),
             kv_cache_usage=self.kv_cache_manager.usage,
+            tail_blend_active_target=(self.tail_blend_controller.last_active_target),
+            tail_blend_admitted_decode_width=(
+                self.tail_blend_controller.last_admitted_decode_width
+            ),
+            tail_blend_pressure_active=(
+                self.tail_blend_controller.last_pressure_active
+            ),
+            regime_tail_safe_admissions=regime_tail_stats.safe_admissions,
+            regime_tail_admissions=regime_tail_stats.tail_admissions,
+            regime_tail_safe_fcfs_admissions=regime_tail_stats.safe_fcfs_admissions,
+            regime_tail_pressure_fcfs_admissions=(
+                regime_tail_stats.pressure_fcfs_admissions
+            ),
+            regime_tail_target_tokens=regime_tail_stats.tail_target_tokens,
+            regime_tail_fcfs_target_tokens=regime_tail_stats.fcfs_target_tokens,
+            hybrid_cache_block_size=hybrid_stats.get("cache_block_size", 0),
+            hybrid_boundary_candidates_before_admission=hybrid_stats.get(
+                "boundary_candidates_before_admission", 0
+            ),
+            hybrid_boundary_candidate_parents_before_admission=hybrid_stats.get(
+                "boundary_candidate_parents_before_admission", 0
+            ),
+            hybrid_boundary_max_parent_width_before_admission=hybrid_stats.get(
+                "boundary_max_parent_width_before_admission", 0
+            ),
+            hybrid_boundary_attempted=hybrid_stats.get("boundary_attempted", 0),
+            hybrid_boundary_scheduled=hybrid_stats.get("boundary_scheduled", 0),
+            hybrid_boundary_parents=hybrid_stats.get("boundary_parents", 0),
+            hybrid_boundary_max_parent_width=hybrid_stats.get(
+                "boundary_max_parent_width", 0
+            ),
+            hybrid_decode_allocation_failures=hybrid_stats.get(
+                "decode_allocation_failures", 0
+            ),
+            hybrid_boundary_allocation_failures=hybrid_stats.get(
+                "boundary_allocation_failures", 0
+            ),
+            hybrid_boundary_new_cache_blocks=hybrid_stats.get(
+                "boundary_new_cache_blocks", 0
+            ),
+            hybrid_boundary_new_full_attention_blocks=hybrid_stats.get(
+                "boundary_new_full_attention_blocks", 0
+            ),
+            hybrid_boundary_new_mamba_blocks=hybrid_stats.get(
+                "boundary_new_mamba_blocks", 0
+            ),
+            hybrid_decode_new_cache_blocks=hybrid_stats.get(
+                "decode_new_cache_blocks", 0
+            ),
+            hybrid_decode_new_full_attention_blocks=hybrid_stats.get(
+                "decode_new_full_attention_blocks", 0
+            ),
+            hybrid_decode_new_mamba_blocks=hybrid_stats.get(
+                "decode_new_mamba_blocks", 0
+            ),
+            hybrid_decode_scheduled=hybrid_stats.get("decode_scheduled", 0),
+            hybrid_decode_context_mean=hybrid_stats.get("decode_context_mean", 0.0),
+            hybrid_decode_context_p50=hybrid_stats.get("decode_context_p50", 0.0),
+            hybrid_decode_context_p90=hybrid_stats.get("decode_context_p90", 0.0),
+            hybrid_decode_context_max=hybrid_stats.get("decode_context_max", 0),
+            hybrid_decode_remaining_sum=hybrid_stats.get("decode_remaining_sum", 0),
+            hybrid_decode_remaining_max=hybrid_stats.get("decode_remaining_max", 0),
+            hybrid_step_preemptions=hybrid_stats.get("step_preemptions", 0),
+            hybrid_free_blocks_before=hybrid_stats.get("free_blocks_before", 0),
+            hybrid_free_blocks_after=hybrid_stats.get("free_blocks_after", 0),
+            boundary_policy_candidate_crossings=(
+                boundary_policy_stats.candidate_crossings
+            ),
+            boundary_policy_admitted_crossings=(
+                boundary_policy_stats.admitted_crossings
+            ),
+            boundary_policy_deferred_crossings=(
+                boundary_policy_stats.deferred_crossings
+            ),
+            boundary_policy_nonboundary_candidates=(
+                boundary_policy_stats.nonboundary_candidates
+            ),
+            boundary_policy_predicted_demand_blocks=(
+                boundary_policy_stats.predicted_demand_blocks
+            ),
+            boundary_policy_available_blocks=(boundary_policy_stats.available_blocks),
+            boundary_policy_blocks_per_crossing=(
+                boundary_policy_stats.blocks_per_crossing
+            ),
+            boundary_policy_forced_progress=boundary_policy_stats.forced_progress,
+            boundary_policy_horizon_tokens=boundary_policy_stats.horizon_tokens,
+            boundary_policy_selected_requests=boundary_policy_stats.selected_requests,
+            boundary_policy_deferred_requests=boundary_policy_stats.deferred_requests,
+            boundary_policy_predicted_peak_blocks=(
+                boundary_policy_stats.predicted_peak_blocks
+            ),
+            boundary_policy_predicted_completion_releases=(
+                boundary_policy_stats.predicted_completion_releases
+            ),
+            boundary_policy_predicted_safe_release_blocks=(
+                boundary_policy_stats.predicted_safe_release_blocks
+            ),
+            boundary_policy_oracle_ranking=boundary_policy_stats.oracle_ranking,
+            boundary_policy_planning_ms=(self._last_hybrid_admission_planning_ms),
             prefix_cache_stats=prefix_cache_stats,
             connector_prefix_cache_stats=connector_prefix_cache_stats,
             kv_cache_eviction_events=eviction_events,

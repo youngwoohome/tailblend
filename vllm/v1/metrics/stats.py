@@ -182,6 +182,60 @@ class SchedulerStats:
 
     kv_cache_usage: float = 0.0
 
+    tail_blend_active_target: int = 0
+    tail_blend_admitted_decode_width: int = 0
+    tail_blend_pressure_active: bool = False
+    regime_tail_safe_admissions: int = 0
+    regime_tail_admissions: int = 0
+    regime_tail_safe_fcfs_admissions: int = 0
+    regime_tail_pressure_fcfs_admissions: int = 0
+    regime_tail_target_tokens: int = 0
+    regime_tail_fcfs_target_tokens: int = 0
+
+    hybrid_cache_block_size: int = 0
+    hybrid_boundary_candidates_before_admission: int = 0
+    hybrid_boundary_candidate_parents_before_admission: int = 0
+    hybrid_boundary_max_parent_width_before_admission: int = 0
+    hybrid_boundary_attempted: int = 0
+    hybrid_boundary_scheduled: int = 0
+    hybrid_boundary_parents: int = 0
+    hybrid_boundary_max_parent_width: int = 0
+    hybrid_decode_allocation_failures: int = 0
+    hybrid_boundary_allocation_failures: int = 0
+    hybrid_boundary_new_cache_blocks: int = 0
+    hybrid_boundary_new_full_attention_blocks: int = 0
+    hybrid_boundary_new_mamba_blocks: int = 0
+    hybrid_decode_new_cache_blocks: int = 0
+    hybrid_decode_new_full_attention_blocks: int = 0
+    hybrid_decode_new_mamba_blocks: int = 0
+    hybrid_decode_scheduled: int = 0
+    hybrid_decode_context_mean: float = 0.0
+    hybrid_decode_context_p50: float = 0.0
+    hybrid_decode_context_p90: float = 0.0
+    hybrid_decode_context_max: int = 0
+    hybrid_decode_remaining_sum: int = 0
+    hybrid_decode_remaining_max: int = 0
+    hybrid_step_preemptions: int = 0
+    hybrid_free_blocks_before: int = 0
+    hybrid_free_blocks_after: int = 0
+
+    boundary_policy_candidate_crossings: int = 0
+    boundary_policy_admitted_crossings: int = 0
+    boundary_policy_deferred_crossings: int = 0
+    boundary_policy_nonboundary_candidates: int = 0
+    boundary_policy_predicted_demand_blocks: int = 0
+    boundary_policy_available_blocks: int = 0
+    boundary_policy_blocks_per_crossing: int = 0
+    boundary_policy_forced_progress: bool = False
+    boundary_policy_horizon_tokens: int = 0
+    boundary_policy_selected_requests: int = 0
+    boundary_policy_deferred_requests: int = 0
+    boundary_policy_predicted_peak_blocks: int = 0
+    boundary_policy_predicted_completion_releases: int = 0
+    boundary_policy_predicted_safe_release_blocks: int = 0
+    boundary_policy_oracle_ranking: bool = False
+    boundary_policy_planning_ms: float = 0.0
+
     prefix_cache_stats: PrefixCacheStats = field(default_factory=PrefixCacheStats)
     connector_prefix_cache_stats: PrefixCacheStats | None = None
 

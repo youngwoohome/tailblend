@@ -1,0 +1,94 @@
+#!/bin/bash
+#PBS -N tailbon_n_sweep
+#PBS -l select=1:ncpus=4:mem=32gb:ngpus=1
+#PBS -l walltime=16:00:00
+#PBS -j oe
+#PBS -J 0-17
+
+set -euo pipefail
+
+ROOT="${TAILBON_ROOT:-${PBS_O_WORKDIR:-$(pwd)}}"
+REPO_ROOT="${TAILBLEND_ROOT:-$(cd "$ROOT/../.." && pwd)}"
+cd "$ROOT"
+
+export CUDA_VISIBLE_DEVICES=0
+export VLLM_USE_FLASHINFER_SAMPLER="${VLLM_USE_FLASHINFER_SAMPLER:-0}"
+
+PYTHON="${PYTHON:-$REPO_ROOT/.venv-gpu/bin/python}"
+MAX_NUM_SEQS="${MAX_NUM_SEQS:-512}"
+MAX_GROUPS_PER_DATASET="${MAX_GROUPS_PER_DATASET:-16}"
+WARMUP_TOKENS="${WARMUP_TOKENS:-512}"
+PROBE_FRACTION="${PROBE_FRACTION:-0.25}"
+KV_HIGH_WATERMARK="${KV_HIGH_WATERMARK:-0.85}"
+KV_CRITICAL_WATERMARK="${KV_CRITICAL_WATERMARK:-0.95}"
+GPU_MEMORY_UTILIZATION="${GPU_MEMORY_UTILIZATION:-0.90}"
+PREFIX_CACHING="${PREFIX_CACHING:-1}"
+ENFORCE_EAGER="${ENFORCE_EAGER:-1}"
+TRACE_BASE="${TRACE_BASE:-data/raw_traces/max_tokens_8192}"
+OUTPUT_BASE="${OUTPUT_BASE:-results/adaptive_tail_n_sweep/max_tokens_8192/groups_per_dataset_${MAX_GROUPS_PER_DATASET}/max_num_seqs_${MAX_NUM_SEQS}}"
+
+N_VALUES=(8 16 32)
+MODES=(fcfs adaptive_tail)
+REPEATS=3
+TASK_ID="${PBS_ARRAY_INDEX:-${PBS_ARRAYID:-0}}"
+MODE_INDEX=$((TASK_ID % ${#MODES[@]}))
+PAIR_INDEX=$((TASK_ID / ${#MODES[@]}))
+REPEAT_INDEX=$((PAIR_INDEX % REPEATS))
+N_INDEX=$((PAIR_INDEX / REPEATS))
+
+BON_N="${N_VALUES[$N_INDEX]}"
+MODE="${MODES[$MODE_INDEX]}"
+REPEAT=$((REPEAT_INDEX + 1))
+TRACE_ROOT="$TRACE_BASE/bon${BON_N}_seed0"
+OUTPUT_ROOT="$OUTPUT_BASE/bon_n_$(printf '%02d' "$BON_N")/repeat_$(printf '%02d' "$REPEAT")"
+
+shopt -s nullglob
+trace_files=("$TRACE_ROOT"/*_seed0_bon"$BON_N".json)
+if [[ ${#trace_files[@]} -ne 4 ]]; then
+  echo "expected 4 BoN=$BON_N trace files under $TRACE_ROOT, found ${#trace_files[@]}" >&2
+  exit 1
+fi
+
+mkdir -p "$OUTPUT_ROOT/logs"
+exec > >(tee -a "$OUTPUT_ROOT/logs/${MODE}.log") 2>&1
+
+cat > "$OUTPUT_ROOT/${MODE}.job.env" <<EOF
+job_id=${PBS_JOBID:-local}
+array_index=$TASK_ID
+mode=$MODE
+bon_n=$BON_N
+repeat=$REPEAT
+trace_root=$TRACE_ROOT
+max_groups_per_dataset=$MAX_GROUPS_PER_DATASET
+max_num_seqs=$MAX_NUM_SEQS
+warmup_tokens=$WARMUP_TOKENS
+probe_fraction=$PROBE_FRACTION
+kv_high_watermark=$KV_HIGH_WATERMARK
+kv_critical_watermark=$KV_CRITICAL_WATERMARK
+gpu_memory_utilization=$GPU_MEMORY_UTILIZATION
+EOF
+
+args=(
+  "$PYTHON" scripts/06_run_vllm_oracle.py
+  --trace-root "$TRACE_ROOT"
+  --prompt-root data/prompts
+  --output "$OUTPUT_ROOT/${MODE}.json"
+  --mode "$MODE"
+  --max-num-seqs "$MAX_NUM_SEQS"
+  --warmup-tokens "$WARMUP_TOKENS"
+  --probe-fraction "$PROBE_FRACTION"
+  --kv-high-watermark "$KV_HIGH_WATERMARK"
+  --kv-critical-watermark "$KV_CRITICAL_WATERMARK"
+  --gpu-memory-utilization "$GPU_MEMORY_UTILIZATION"
+  --max-groups-per-dataset "$MAX_GROUPS_PER_DATASET"
+)
+if [[ "$PREFIX_CACHING" == "1" ]]; then
+  args+=(--enable-prefix-caching)
+fi
+if [[ "$ENFORCE_EAGER" == "1" ]]; then
+  args+=(--enforce-eager)
+fi
+
+echo "mode=$MODE bon_n=$BON_N repeat=$REPEAT trace_root=$TRACE_ROOT"
+echo "output_root=$OUTPUT_ROOT host=$(hostname) date=$(date -Is)"
+"${args[@]}"

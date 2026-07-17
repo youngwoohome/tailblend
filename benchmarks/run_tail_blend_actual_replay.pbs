@@ -1,0 +1,80 @@
+#!/bin/bash
+#PBS -N tb_actual_replay
+#PBS -l select=1:ncpus=4:mem=32gb:ngpus=1
+#PBS -l walltime=12:00:00
+#PBS -j oe
+#PBS -o /rds/general/user/yj2425/home/tailblend/benchmark_outputs/tail_blend_actual_replay_out8192_array.log
+#PBS -J 0-11
+
+set -euo pipefail
+
+cd /rds/general/user/yj2425/home/tailblend
+
+export PATH="$HOME/.local/bin:$PATH"
+# PBS exposes a UUID on this cluster, but this checkout expects a local index.
+export CUDA_VISIBLE_DEVICES="${TAIL_BLEND_CUDA_VISIBLE_DEVICES:-0}"
+export VLLM_USE_FLASHINFER_SAMPLER="${VLLM_USE_FLASHINFER_SAMPLER:-0}"
+
+PYTHON="${PYTHON:-.venv-gpu/bin/python}"
+MODEL="${MODEL:-Qwen/Qwen3.5-2B}"
+TRACE_ROOT="${TRACE_ROOT:-benchmark_outputs/tail_blend_replay_traces_bon16_features_out8192}"
+OUTPUT_ROOT="${OUTPUT_ROOT:-benchmark_outputs/tail_blend_actual_replay_out8192}"
+NUM_REQUESTS="${NUM_REQUESTS:-80}"
+GPU_MEMORY_UTILIZATION="${GPU_MEMORY_UTILIZATION:-0.50}"
+MAX_NUM_SEQS="${MAX_NUM_SEQS:-256}"
+MAX_MODEL_LEN="${MAX_MODEL_LEN:-16384}"
+
+DATASETS=(gsm8k mbpp longbench_qasper chat_ultrachat)
+BON_VALUES=(4 8 16)
+TASK_ID="${PBS_ARRAY_INDEX:-${PBS_ARRAYID:-0}}"
+NUM_BON="${#BON_VALUES[@]}"
+NUM_TASKS="$(( ${#DATASETS[@]} * NUM_BON ))"
+
+if (( TASK_ID < 0 || TASK_ID >= NUM_TASKS )); then
+  echo "invalid TASK_ID=$TASK_ID; expected 0-$((NUM_TASKS - 1))" >&2
+  exit 1
+fi
+
+DATASET="${DATASETS[$((TASK_ID / NUM_BON))]}"
+BON_N="${BON_VALUES[$((TASK_ID % NUM_BON))]}"
+TRACE_PATH="$TRACE_ROOT/${DATASET}_seed0_bon16.json"
+RUN_DIR="$OUTPUT_ROOT/${DATASET}_bon${BON_N}_util${GPU_MEMORY_UTILIZATION}"
+JOB_LOG="$RUN_DIR/job.log"
+
+mkdir -p "$RUN_DIR"
+exec > >(tee "$JOB_LOG") 2>&1
+
+echo "== Actual vLLM exact-length replay =="
+echo "TASK_ID=$TASK_ID"
+echo "DATASET=$DATASET"
+echo "BON_N=$BON_N"
+echo "TRACE_PATH=$TRACE_PATH"
+echo "NUM_REQUESTS=$NUM_REQUESTS"
+echo "GPU_MEMORY_UTILIZATION=$GPU_MEMORY_UTILIZATION"
+echo "MAX_NUM_SEQS=$MAX_NUM_SEQS"
+echo "host=$(hostname)"
+echo "date=$(date -Is)"
+nvidia-smi
+
+if [[ ! -s "$TRACE_PATH" ]]; then
+  echo "missing trace: $TRACE_PATH" >&2
+  exit 1
+fi
+
+"$PYTHON" benchmarks/benchmark_taper_plus.py \
+  --mode irp_eager \
+  --model "$MODEL" \
+  --dtype float16 \
+  --max-model-len "$MAX_MODEL_LEN" \
+  --max-num-seqs "$MAX_NUM_SEQS" \
+  --gpu-memory-utilization "$GPU_MEMORY_UTILIZATION" \
+  --enforce-eager \
+  --request-rate inf \
+  --num-requests "$NUM_REQUESTS" \
+  --bon-n "$BON_N" \
+  --replay-trace "$TRACE_PATH" \
+  --disable-detokenize \
+  --result-json "$RUN_DIR/result.json" \
+  --raw-csv "$RUN_DIR/requests.csv"
+
+echo "date=$(date -Is)"

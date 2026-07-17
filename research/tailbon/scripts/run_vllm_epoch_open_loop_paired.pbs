@@ -1,0 +1,103 @@
+#!/bin/bash
+#PBS -N tb_epoch_open_loop
+#PBS -l select=1:ncpus=4:mem=32gb:ngpus=1
+#PBS -l walltime=24:00:00
+#PBS -j oe
+#PBS -J 0-2
+
+set -euo pipefail
+
+ROOT="${TAILBON_ROOT:-${PBS_O_WORKDIR:-$(pwd)}}"
+REPO_ROOT="${TAILBLEND_ROOT:-$(cd "$ROOT/../.." && pwd)}"
+cd "$ROOT"
+
+export CUDA_VISIBLE_DEVICES=0
+export VLLM_USE_FLASHINFER_SAMPLER="${VLLM_USE_FLASHINFER_SAMPLER:-0}"
+
+PYTHON="${PYTHON:-$REPO_ROOT/.venv-gpu/bin/python}"
+TRACE_ROOT="${TRACE_ROOT:-data/raw_traces/max_tokens_8192/bon32_seed0}"
+OUTPUT_BASE="${OUTPUT_BASE:-results/epoch_open_loop_paired/max_tokens_8192/bon_n_32/max_num_seqs_512/run_01}"
+MAX_NUM_SEQS="${MAX_NUM_SEQS:-512}"
+MAX_GROUPS_PER_DATASET="${MAX_GROUPS_PER_DATASET:-8}"
+ARRIVAL_REPETITIONS="${ARRIVAL_REPETITIONS:-4}"
+GPU_MEMORY_UTILIZATION="${GPU_MEMORY_UTILIZATION:-0.90}"
+PREFIX_CACHING="${PREFIX_CACHING:-1}"
+ENFORCE_EAGER="${ENFORCE_EAGER:-1}"
+ARRIVAL_RATES="${ARRIVAL_RATES:?Set ARRIVAL_RATES to three rates from calibration analysis}"
+read -r -a RATES <<< "$ARRIVAL_RATES"
+if [[ ${#RATES[@]} -ne 3 ]]; then
+  echo "ARRIVAL_RATES must contain exactly three rates" >&2
+  exit 2
+fi
+
+TASK_ID="${PBS_ARRAY_INDEX:-${PBS_ARRAYID:-0}}"
+if (( TASK_ID < 0 || TASK_ID > 2 )); then
+  echo "array index must be in [0, 2], got $TASK_ID" >&2
+  exit 2
+fi
+REPEAT=$((TASK_ID + 1))
+ARRIVAL_SEED=$((7300 + TASK_ID))
+PARENT_ORDER_SEED=$((9100 + TASK_ID))
+OUTPUT_ROOT="$OUTPUT_BASE/repeat_$(printf '%02d' "$REPEAT")"
+ORDERS=(
+  "fcfs step_090 epoch_reservation"
+  "step_090 epoch_reservation fcfs"
+  "epoch_reservation fcfs step_090"
+)
+read -r -a POLICIES <<< "${ORDERS[$TASK_ID]}"
+
+for RATE_INDEX in 0 1 2; do
+  RATE="${RATES[$RATE_INDEX]}"
+  LOAD_ROOT="$OUTPUT_ROOT/load_$(printf '%02d' "$RATE_INDEX")"
+  mkdir -p "$LOAD_ROOT/logs"
+  for POSITION in "${!POLICIES[@]}"; do
+    POLICY="${POLICIES[$POSITION]}"
+    case "$POLICY" in
+      fcfs) MODE=fcfs ;;
+      step_090) MODE=adaptive_width_fcfs ;;
+      epoch_reservation) MODE=epoch_reservation_fcfs ;;
+      *) echo "unknown policy: $POLICY" >&2; exit 2 ;;
+    esac
+    OUTPUT="$LOAD_ROOT/${POLICY}.json"
+    if [[ -f "$OUTPUT" ]]; then
+      echo "refusing to overwrite existing result: $OUTPUT" >&2
+      exit 1
+    fi
+    cat > "$LOAD_ROOT/${POLICY}.job.env" <<EOF
+job_id=${PBS_JOBID:-local}
+array_index=$TASK_ID
+repeat=$REPEAT
+rate_index=$RATE_INDEX
+arrival_rate=$RATE
+arrival_seed=$ARRIVAL_SEED
+parent_order_seed=$PARENT_ORDER_SEED
+arrival_repetitions=$ARRIVAL_REPETITIONS
+position=$POSITION
+policy=$POLICY
+mode=$MODE
+EOF
+    args=(
+      "$PYTHON" scripts/06_run_vllm_oracle.py
+      --trace-root "$TRACE_ROOT"
+      --prompt-root data/prompts
+      --output "$OUTPUT"
+      --mode "$MODE"
+      --max-num-seqs "$MAX_NUM_SEQS"
+      --max-groups-per-dataset "$MAX_GROUPS_PER_DATASET"
+      --gpu-memory-utilization "$GPU_MEMORY_UTILIZATION"
+      --arrival-mode poisson
+      --arrival-rate "$RATE"
+      --arrival-seed "$ARRIVAL_SEED"
+      --parent-order-seed "$PARENT_ORDER_SEED"
+      --arrival-repetitions "$ARRIVAL_REPETITIONS"
+      --collect-token-timings
+      --kv-high-watermark 0.90
+      --kv-critical-watermark 1.00
+      --width-curve step
+    )
+    if [[ "$PREFIX_CACHING" == "1" ]]; then args+=(--enable-prefix-caching); fi
+    if [[ "$ENFORCE_EAGER" == "1" ]]; then args+=(--enforce-eager); fi
+    echo "policy=$POLICY rate=$RATE repeat=$REPEAT host=$(hostname) date=$(date -Is)"
+    "${args[@]}" > >(tee -a "$LOAD_ROOT/logs/${POLICY}.log") 2>&1
+  done
+done

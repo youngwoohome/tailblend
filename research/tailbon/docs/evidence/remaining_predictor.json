@@ -1,0 +1,49 @@
+{
+  "comparison": {
+    "bon": {
+      "positive_fraction": 0.03690855323020928,
+      "pr_auc": 0.2026431504352334,
+      "pr_auc_after_4_finished_siblings": 0.1537181316233087,
+      "roc_auc": 0.824912074309321,
+      "safe_90_test_coverage": 0.0,
+      "safe_90_test_precision": null,
+      "safe_95_test_coverage": 0.0,
+      "safe_95_test_precision": null
+    },
+    "branch": {
+      "positive_fraction": 0.03690855323020928,
+      "pr_auc": 0.43421704487623436,
+      "pr_auc_after_4_finished_siblings": 0.4649126535247259,
+      "roc_auc": 0.9270341189438636,
+      "safe_90_test_coverage": 0.0,
+      "safe_90_test_precision": null,
+      "safe_95_test_coverage": 0.0,
+      "safe_95_test_precision": null
+    },
+    "branch_bon": {
+      "positive_fraction": 0.03690855323020928,
+      "pr_auc": 0.4422395971094628,
+      "pr_auc_after_4_finished_siblings": 0.4747203237977595,
+      "roc_auc": 0.9298641638495417,
+      "safe_90_test_coverage": 0.0,
+      "safe_90_test_precision": null,
+      "safe_95_test_coverage": 0.0,
+      "safe_95_test_precision": null
+    },
+    "position": {
+      "positive_fraction": 0.03690855323020928,
+      "pr_auc": 0.18332734562636285,
+      "pr_auc_after_4_finished_siblings": 0.135679996247803,
+      "roc_auc": 0.8105193290943391,
+      "safe_90_test_coverage": 0.0,
+      "safe_90_test_precision": null,
+      "safe_95_test_coverage": 0.0,
+      "safe_95_test_precision": null
+    }
+  },
+  "decision": "ranking_or_probabilistic_credit_only",
+  "deployable_bon_pr_auc_lift_over_position": 0.019315804808870546,
+  "hard_release_gate": "Validation threshold must have a 95% Wilson lower precision bound; test coverage must remain nonzero.",
+  "sibling_incremental_pr_auc_over_branch": 0.008022552233228453,
+  "sibling_incremental_pr_auc_over_branch_after_4_finished": 0.009807670273033642
+}

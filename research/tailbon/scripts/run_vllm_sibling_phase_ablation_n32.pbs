@@ -1,0 +1,109 @@
+#!/bin/bash
+#PBS -N tb_sibling_phase_n32
+#PBS -l select=1:ncpus=4:mem=32gb:ngpus=1
+#PBS -l walltime=16:00:00
+#PBS -j oe
+#PBS -J 0-3
+
+set -euo pipefail
+
+ROOT="${TAILBON_ROOT:-${PBS_O_WORKDIR:-$(pwd)}}"
+REPO_ROOT="${TAILBLEND_ROOT:-$(cd "$ROOT/../.." && pwd)}"
+cd "$ROOT"
+
+export CUDA_VISIBLE_DEVICES=0
+export VLLM_USE_FLASHINFER_SAMPLER="${VLLM_USE_FLASHINFER_SAMPLER:-0}"
+
+PYTHON="${PYTHON:-$REPO_ROOT/.venv-gpu/bin/python}"
+TRACE_ROOT="${TRACE_ROOT:-data/raw_traces/max_tokens_8192/bon32_seed0}"
+OUTPUT_ROOT="${OUTPUT_ROOT:-results/sibling_phase_ablation/max_tokens_8192/bon_n_32/groups_per_dataset_08/max_num_seqs_512/run_01}"
+MAX_NUM_SEQS="${MAX_NUM_SEQS:-512}"
+MAX_GROUPS_PER_DATASET="${MAX_GROUPS_PER_DATASET:-8}"
+MODE="${MODE:-fcfs}"
+ARRIVAL_MODE="${ARRIVAL_MODE:-batch}"
+ARRIVAL_RATE="${ARRIVAL_RATE:-}"
+ARRIVAL_SEED="${ARRIVAL_SEED:-7300}"
+PARENT_ORDER_SEED="${PARENT_ORDER_SEED:-9100}"
+BRANCH_STAGGER_STEP_S="${BRANCH_STAGGER_STEP_S:-0.05}"
+BRANCH_RANDOM_STAGGER_WINDOW_S="${BRANCH_RANDOM_STAGGER_WINDOW_S:-1.6}"
+BRANCH_STAGGER_SEED="${BRANCH_STAGGER_SEED:-3100}"
+GPU_MEMORY_UTILIZATION="${GPU_MEMORY_UTILIZATION:-0.90}"
+PREFIX_CACHING="${PREFIX_CACHING:-1}"
+ENFORCE_EAGER="${ENFORCE_EAGER:-1}"
+COLLECT_TOKEN_TIMINGS="${COLLECT_TOKEN_TIMINGS:-1}"
+
+TASK_ID="${PBS_ARRAY_INDEX:-${PBS_ARRAYID:-0}}"
+LAYOUTS=(grouped branch_aligned branch_staggered branch_random)
+if (( TASK_ID < 0 || TASK_ID >= ${#LAYOUTS[@]} )); then
+  echo "array index must be between 0 and $((${#LAYOUTS[@]} - 1)); got $TASK_ID" >&2
+  exit 2
+fi
+LAYOUT="${LAYOUTS[$TASK_ID]}"
+
+"$PYTHON" -c \
+  "from tailbon.trace import load_trace_root; traces = load_trace_root('$TRACE_ROOT'); assert len(traces) == 4; assert all(t.bon_n == 32 and len(t.groups) >= $MAX_GROUPS_PER_DATASET for t in traces)"
+
+mkdir -p "$OUTPUT_ROOT/logs"
+OUTPUT="$OUTPUT_ROOT/${LAYOUT}.json"
+if [[ -f "$OUTPUT" ]]; then
+  echo "refusing to overwrite existing result: $OUTPUT" >&2
+  exit 1
+fi
+exec > >(tee -a "$OUTPUT_ROOT/logs/${LAYOUT}.log") 2>&1
+
+cat > "$OUTPUT_ROOT/${LAYOUT}.job.env" <<EOF
+job_id=${PBS_JOBID:-local}
+array_index=$TASK_ID
+mode=$MODE
+layout=$LAYOUT
+arrival_mode=$ARRIVAL_MODE
+arrival_rate=$ARRIVAL_RATE
+trace_root=$TRACE_ROOT
+max_groups_per_dataset=$MAX_GROUPS_PER_DATASET
+max_num_seqs=$MAX_NUM_SEQS
+branch_stagger_step_s=$BRANCH_STAGGER_STEP_S
+branch_random_stagger_window_s=$BRANCH_RANDOM_STAGGER_WINDOW_S
+branch_stagger_seed=$BRANCH_STAGGER_SEED
+gpu_memory_utilization=$GPU_MEMORY_UTILIZATION
+prefix_caching=$PREFIX_CACHING
+enforce_eager=$ENFORCE_EAGER
+collect_token_timings=$COLLECT_TOKEN_TIMINGS
+EOF
+
+args=(
+  "$PYTHON" scripts/06_run_vllm_oracle.py
+  --trace-root "$TRACE_ROOT"
+  --prompt-root data/prompts
+  --output "$OUTPUT"
+  --mode "$MODE"
+  --max-num-seqs "$MAX_NUM_SEQS"
+  --max-groups-per-dataset "$MAX_GROUPS_PER_DATASET"
+  --gpu-memory-utilization "$GPU_MEMORY_UTILIZATION"
+  --arrival-mode "$ARRIVAL_MODE"
+  --parent-order-seed "$PARENT_ORDER_SEED"
+  --branch-layout "$LAYOUT"
+  --branch-stagger-step-s "$BRANCH_STAGGER_STEP_S"
+  --branch-random-stagger-window-s "$BRANCH_RANDOM_STAGGER_WINDOW_S"
+  --branch-stagger-seed "$BRANCH_STAGGER_SEED"
+)
+if [[ "$ARRIVAL_MODE" == "poisson" ]]; then
+  if [[ -z "$ARRIVAL_RATE" ]]; then
+    echo "ARRIVAL_RATE must be set when ARRIVAL_MODE=poisson" >&2
+    exit 2
+  fi
+  args+=(--arrival-rate "$ARRIVAL_RATE" --arrival-seed "$ARRIVAL_SEED")
+fi
+if [[ "$PREFIX_CACHING" == "1" ]]; then
+  args+=(--enable-prefix-caching)
+fi
+if [[ "$ENFORCE_EAGER" == "1" ]]; then
+  args+=(--enforce-eager)
+fi
+if [[ "$COLLECT_TOKEN_TIMINGS" == "1" ]]; then
+  args+=(--collect-token-timings)
+fi
+
+echo "layout=$LAYOUT mode=$MODE arrival_mode=$ARRIVAL_MODE"
+echo "trace_root=$TRACE_ROOT output=$OUTPUT"
+echo "host=$(hostname) date=$(date -Is)"
+"${args[@]}"

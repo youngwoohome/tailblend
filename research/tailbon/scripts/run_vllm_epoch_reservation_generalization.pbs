@@ -1,0 +1,90 @@
+#!/bin/bash
+#PBS -N tb_epoch_generalize
+#PBS -l select=1:ncpus=4:mem=32gb:ngpus=1
+#PBS -l walltime=18:00:00
+#PBS -j oe
+#PBS -J 0-26
+
+set -euo pipefail
+
+ROOT="${TAILBON_ROOT:-${PBS_O_WORKDIR:-$(pwd)}}"
+REPO_ROOT="${TAILBLEND_ROOT:-$(cd "$ROOT/../.." && pwd)}"
+cd "$ROOT"
+
+export CUDA_VISIBLE_DEVICES=0
+export VLLM_USE_FLASHINFER_SAMPLER="${VLLM_USE_FLASHINFER_SAMPLER:-0}"
+
+PYTHON="${PYTHON:-$REPO_ROOT/.venv-gpu/bin/python}"
+TRACE_BASE="${TRACE_BASE:-data/raw_traces/max_tokens_8192}"
+OUTPUT_BASE="${OUTPUT_BASE:-results/epoch_reservation_generalization/max_tokens_8192/groups_per_dataset_08/max_num_seqs_512/run_01}"
+MAX_NUM_SEQS="${MAX_NUM_SEQS:-512}"
+MAX_GROUPS_PER_DATASET="${MAX_GROUPS_PER_DATASET:-8}"
+PREFIX_CACHING="${PREFIX_CACHING:-1}"
+ENFORCE_EAGER="${ENFORCE_EAGER:-1}"
+
+TASK_ID="${PBS_ARRAY_INDEX:-${PBS_ARRAYID:-0}}"
+if (( TASK_ID < 0 || TASK_ID > 26 )); then
+  echo "array index must be in [0, 26], got $TASK_ID" >&2
+  exit 2
+fi
+
+N_VALUES=(8 16 32)
+MEMORY_VALUES=(0.85 0.90 0.95)
+BON_N="${N_VALUES[$((TASK_ID / 9))]}"
+MEMORY_INDEX=$(((TASK_ID / 3) % 3))
+GPU_MEMORY_UTILIZATION="${MEMORY_VALUES[$MEMORY_INDEX]}"
+REPEAT=$((TASK_ID % 3 + 1))
+TRACE_ROOT="$TRACE_BASE/bon${BON_N}_seed0"
+MEMORY_LABEL="${GPU_MEMORY_UTILIZATION/./}"
+OUTPUT_ROOT="$OUTPUT_BASE/bon_n_$(printf '%02d' "$BON_N")/memory_${MEMORY_LABEL}/repeat_$(printf '%02d' "$REPEAT")"
+
+ORDERS=(
+  "fcfs step_090 epoch_reservation"
+  "step_090 epoch_reservation fcfs"
+  "epoch_reservation fcfs step_090"
+)
+read -r -a POLICIES <<< "${ORDERS[$((REPEAT - 1))]}"
+
+mkdir -p "$OUTPUT_ROOT/logs"
+for POSITION in "${!POLICIES[@]}"; do
+  POLICY="${POLICIES[$POSITION]}"
+  case "$POLICY" in
+    fcfs) MODE=fcfs ;;
+    step_090) MODE=adaptive_width_fcfs ;;
+    epoch_reservation) MODE=epoch_reservation_fcfs ;;
+    *) echo "unknown policy: $POLICY" >&2; exit 2 ;;
+  esac
+  OUTPUT="$OUTPUT_ROOT/${POLICY}.json"
+  if [[ -f "$OUTPUT" ]]; then
+    echo "refusing to overwrite existing result: $OUTPUT" >&2
+    exit 1
+  fi
+  cat > "$OUTPUT_ROOT/${POLICY}.job.env" <<EOF
+job_id=${PBS_JOBID:-local}
+array_index=$TASK_ID
+position=$POSITION
+policy=$POLICY
+mode=$MODE
+bon_n=$BON_N
+repeat=$REPEAT
+gpu_memory_utilization=$GPU_MEMORY_UTILIZATION
+trace_root=$TRACE_ROOT
+EOF
+  args=(
+    "$PYTHON" scripts/06_run_vllm_oracle.py
+    --trace-root "$TRACE_ROOT"
+    --prompt-root data/prompts
+    --output "$OUTPUT"
+    --mode "$MODE"
+    --max-num-seqs "$MAX_NUM_SEQS"
+    --max-groups-per-dataset "$MAX_GROUPS_PER_DATASET"
+    --gpu-memory-utilization "$GPU_MEMORY_UTILIZATION"
+    --kv-high-watermark 0.90
+    --kv-critical-watermark 1.00
+    --width-curve step
+  )
+  if [[ "$PREFIX_CACHING" == "1" ]]; then args+=(--enable-prefix-caching); fi
+  if [[ "$ENFORCE_EAGER" == "1" ]]; then args+=(--enforce-eager); fi
+  echo "policy=$POLICY bon_n=$BON_N memory=$GPU_MEMORY_UTILIZATION repeat=$REPEAT"
+  "${args[@]}" > >(tee -a "$OUTPUT_ROOT/logs/${POLICY}.log") 2>&1
+done

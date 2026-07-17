@@ -1,0 +1,74 @@
+#!/bin/bash
+#PBS -N tb_steady_cal_n32
+#PBS -l select=1:ncpus=4:mem=32gb:ngpus=1
+#PBS -l walltime=08:00:00
+#PBS -j oe
+#PBS -J 0-11
+
+set -euo pipefail
+
+ROOT="${TAILBON_ROOT:-${PBS_O_WORKDIR:-$(pwd)}}"
+REPO_ROOT="${TAILBLEND_ROOT:-$(cd "$ROOT/../.." && pwd)}"
+cd "$ROOT"
+
+export CUDA_VISIBLE_DEVICES=0
+export VLLM_USE_FLASHINFER_SAMPLER="${VLLM_USE_FLASHINFER_SAMPLER:-0}"
+
+PYTHON="${PYTHON:-$REPO_ROOT/.venv-gpu/bin/python}"
+TRACE_ROOT="${TRACE_ROOT:-data/raw_traces/max_tokens_8192/bon32_seed0}"
+OUTPUT_ROOT="${OUTPUT_ROOT:-results/steady_pressure_calibration/max_tokens_8192/bon_n_32/max_num_seqs_512/run_01}"
+ARRIVAL_DURATION_S="${ARRIVAL_DURATION_S:-1800}"
+MAX_NUM_SEQS="${MAX_NUM_SEQS:-512}"
+GPU_MEMORY_UTILIZATION="${GPU_MEMORY_UTILIZATION:-0.90}"
+PREFIX_CACHING="${PREFIX_CACHING:-1}"
+ENFORCE_EAGER="${ENFORCE_EAGER:-1}"
+DRY_RUN="${DRY_RUN:-0}"
+RATES=(0.030 0.040 0.050 0.060)
+
+TASK_ID="${PBS_ARRAY_INDEX:-${PBS_ARRAYID:-0}}"
+if (( TASK_ID < 0 || TASK_ID > 11 )); then
+  echo "array index must be in [0, 11], got $TASK_ID" >&2
+  exit 2
+fi
+RATE_INDEX=$((TASK_ID / 3))
+REPEAT_INDEX=$((TASK_ID % 3))
+REPEAT=$((REPEAT_INDEX + 1))
+RATE="${RATES[$RATE_INDEX]}"
+ARRIVAL_SEED=$((7500 + REPEAT_INDEX))
+PARENT_ORDER_SEED=$((9300 + REPEAT_INDEX))
+RATE_LABEL="$(printf '%04d' "$(awk -v rate="$RATE" 'BEGIN { print rate * 1000 }')")"
+RUN_ROOT="$OUTPUT_ROOT/rate_${RATE_LABEL}/repeat_$(printf '%02d' "$REPEAT")"
+mkdir -p "$RUN_ROOT/logs"
+OUTPUT="$RUN_ROOT/fcfs.json"
+if [[ -f "$OUTPUT" ]]; then
+  echo "refusing to overwrite existing result: $OUTPUT" >&2
+  exit 1
+fi
+
+args=(
+  "$PYTHON" scripts/06_run_vllm_oracle.py
+  --trace-root "$TRACE_ROOT"
+  --prompt-root data/prompts
+  --output "$OUTPUT"
+  --mode fcfs
+  --max-num-seqs "$MAX_NUM_SEQS"
+  --max-groups-per-dataset 8
+  --gpu-memory-utilization "$GPU_MEMORY_UTILIZATION"
+  --arrival-mode poisson
+  --arrival-rate "$RATE"
+  --arrival-duration-s "$ARRIVAL_DURATION_S"
+  --arrival-seed "$ARRIVAL_SEED"
+  --parent-order-seed "$PARENT_ORDER_SEED"
+  --collect-token-timings
+)
+if [[ "$PREFIX_CACHING" == "1" ]]; then args+=(--enable-prefix-caching); fi
+if [[ "$ENFORCE_EAGER" == "1" ]]; then args+=(--enforce-eager); fi
+
+echo "rate=$RATE repeat=$REPEAT duration=$ARRIVAL_DURATION_S host=$(hostname) date=$(date -Is)"
+if [[ "$DRY_RUN" == "1" ]]; then
+  printf 'command='
+  printf '%q ' "${args[@]}"
+  printf '\n'
+  exit 0
+fi
+"${args[@]}" > >(tee -a "$RUN_ROOT/logs/fcfs.log") 2>&1

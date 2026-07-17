@@ -1,0 +1,46 @@
+#!/bin/bash
+#PBS -N tb_release_scale_n64
+#PBS -l select=1:ncpus=8:mem=32gb
+#PBS -l walltime=04:00:00
+#PBS -j oe
+
+set -euo pipefail
+
+ROOT="${TAILBON_ROOT:-${PBS_O_WORKDIR:-$(pwd)}}"
+REPO_ROOT="${TAILBLEND_ROOT:-$(cd "$ROOT/../.." && pwd)}"
+cd "$ROOT"
+
+export OMP_NUM_THREADS=8
+export OPENBLAS_NUM_THREADS=8
+export MKL_NUM_THREADS=8
+export NUMEXPR_NUM_THREADS=8
+
+PYTHON="${PYTHON:-$REPO_ROOT/.venv-gpu/bin/python}"
+TRACE_BASE="${TRACE_BASE:-data/raw_traces/max_tokens_8192}"
+OUTPUT_ROOT="${OUTPUT_ROOT:-results/sibling_release_scaling/paired_80_seed0}"
+SPLIT_SEEDS="${SPLIT_SEEDS:-0,1,2,3,4}"
+
+mkdir -p "$OUTPUT_ROOT"
+
+"$PYTHON" scripts/40_gate_sibling_release_multisplit.py \
+  --trace-root "$TRACE_BASE/bon32_seed0" \
+  --output-root "$OUTPUT_ROOT/n32_m8" \
+  --observed-counts 4,8,16 \
+  --gate-observed-count 8 \
+  --split-seeds "$SPLIT_SEEDS" \
+  --block-size 544 \
+  --coverage 0.90
+
+"$PYTHON" scripts/40_gate_sibling_release_multisplit.py \
+  --trace-root "$TRACE_BASE/bon64_seed0" \
+  --output-root "$OUTPUT_ROOT/n64_m16" \
+  --observed-counts 8,16,32 \
+  --gate-observed-count 16 \
+  --split-seeds "$SPLIT_SEEDS" \
+  --block-size 544 \
+  --coverage 0.90
+
+"$PYTHON" scripts/41_compare_sibling_release_scaling.py \
+  --n32 "$OUTPUT_ROOT/n32_m8/multisplit_gate.json" \
+  --n64 "$OUTPUT_ROOT/n64_m16/multisplit_gate.json" \
+  --output "$OUTPUT_ROOT/scaling_comparison.json"

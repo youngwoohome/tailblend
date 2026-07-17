@@ -1,0 +1,68 @@
+#!/bin/bash
+#PBS -N tb_release_epoch_n32
+#PBS -l select=1:ncpus=4:mem=16gb:ngpus=1
+#PBS -l walltime=12:00:00
+#PBS -j oe
+
+set -euo pipefail
+
+ROOT="${TAILBON_ROOT:-${PBS_O_WORKDIR:-$(pwd)}}"
+REPO_ROOT="${TAILBLEND_ROOT:-$(cd "$ROOT/../.." && pwd)}"
+cd "$ROOT"
+
+export CUDA_VISIBLE_DEVICES=0
+export VLLM_USE_FLASHINFER_SAMPLER="${VLLM_USE_FLASHINFER_SAMPLER:-0}"
+
+PYTHON="${PYTHON:-$REPO_ROOT/.venv-gpu/bin/python}"
+TRACE_ROOT="${TRACE_ROOT:-data/raw_traces/max_tokens_8192/bon32_seed0}"
+OUTPUT_ROOT="${OUTPUT_ROOT:-results/analytic_release_epoch_pilot/max_tokens_8192/bon_n_32/groups_08_11/max_num_seqs_512/run_01}"
+MAX_NUM_SEQS="${MAX_NUM_SEQS:-512}"
+MAX_GROUPS_PER_DATASET="${MAX_GROUPS_PER_DATASET:-4}"
+GROUP_OFFSET_PER_DATASET="${GROUP_OFFSET_PER_DATASET:-8}"
+GPU_MEMORY_UTILIZATION="${GPU_MEMORY_UTILIZATION:-0.90}"
+
+POLICIES=(epoch_reservation release_aware_epoch)
+mkdir -p "$OUTPUT_ROOT/logs"
+for POSITION in "${!POLICIES[@]}"; do
+  POLICY="${POLICIES[$POSITION]}"
+  case "$POLICY" in
+    epoch_reservation) MODE=epoch_reservation_fcfs ;;
+    release_aware_epoch) MODE=release_aware_epoch_fcfs ;;
+    *) echo "unknown policy: $POLICY" >&2; exit 2 ;;
+  esac
+  OUTPUT="$OUTPUT_ROOT/${POLICY}.json"
+  if [[ -f "$OUTPUT" ]]; then
+    echo "refusing to overwrite existing result: $OUTPUT" >&2
+    exit 1
+  fi
+  cat > "$OUTPUT_ROOT/${POLICY}.job.env" <<EOF
+job_id=${PBS_JOBID:-local}
+position=$POSITION
+policy=$POLICY
+mode=$MODE
+trace_root=$TRACE_ROOT
+release_estimator=training_free_exponential_lower_bound
+observed_natural_completions=4
+hazard_lower_tail=0.025
+completion_count_lower_tail=0.025
+max_groups_per_dataset=$MAX_GROUPS_PER_DATASET
+group_offset_per_dataset=$GROUP_OFFSET_PER_DATASET
+max_num_seqs=$MAX_NUM_SEQS
+gpu_memory_utilization=$GPU_MEMORY_UTILIZATION
+EOF
+  args=(
+    "$PYTHON" scripts/06_run_vllm_oracle.py
+    --trace-root "$TRACE_ROOT"
+    --prompt-root data/prompts
+    --output "$OUTPUT"
+    --mode "$MODE"
+    --max-num-seqs "$MAX_NUM_SEQS"
+    --max-groups-per-dataset "$MAX_GROUPS_PER_DATASET"
+    --group-offset-per-dataset "$GROUP_OFFSET_PER_DATASET"
+    --gpu-memory-utilization "$GPU_MEMORY_UTILIZATION"
+    --enable-prefix-caching
+    --enforce-eager
+  )
+  echo "policy=$POLICY position=$POSITION"
+  "${args[@]}" > >(tee -a "$OUTPUT_ROOT/logs/${POLICY}.log") 2>&1
+done

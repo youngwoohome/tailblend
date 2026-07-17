@@ -274,6 +274,9 @@ class LLMEngine:
             child_request = request if idx == n - 1 else copy(request)
             child_request.request_id = request_id
             child_request.sampling_params = child_params
+            child_request.priority = parent_req.child_priority(
+                idx, child_request.priority
+            )
 
             # Make a new RequestState and queue.
             self.output_processor.add_request(

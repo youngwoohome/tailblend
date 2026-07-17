@@ -1,0 +1,54 @@
+#!/bin/bash
+#PBS -N tailbon_oracle
+#PBS -l select=1:ncpus=4:mem=32gb:ngpus=1
+#PBS -l walltime=16:00:00
+#PBS -j oe
+#PBS -J 0-1
+
+set -euo pipefail
+
+ROOT="${TAILBON_ROOT:-${PBS_O_WORKDIR:-$(pwd)}}"
+REPO_ROOT="${TAILBLEND_ROOT:-$(cd "$ROOT/../.." && pwd)}"
+cd "$ROOT"
+
+export CUDA_VISIBLE_DEVICES=0
+export VLLM_USE_FLASHINFER_SAMPLER="${VLLM_USE_FLASHINFER_SAMPLER:-0}"
+
+PYTHON="${PYTHON:-$REPO_ROOT/.venv-gpu/bin/python}"
+TRACE_ROOT="${TRACE_ROOT:-data/raw_traces/max_tokens_8192}"
+PROMPT_ROOT="${PROMPT_ROOT:-data/prompts}"
+OUTPUT_ROOT="${OUTPUT_ROOT:-results/vllm_bon16_oracle_8192}"
+MAX_NUM_SEQS="${MAX_NUM_SEQS:-256}"
+GPU_MEMORY_UTILIZATION="${GPU_MEMORY_UTILIZATION:-0.90}"
+MAX_GROUPS_PER_DATASET="${MAX_GROUPS_PER_DATASET:-}"
+PREFIX_CACHING="${PREFIX_CACHING:-0}"
+ENFORCE_EAGER="${ENFORCE_EAGER:-1}"
+
+MODES=(fcfs oracle_lpt)
+TASK_ID="${PBS_ARRAY_INDEX:-${PBS_ARRAYID:-0}}"
+MODE="${MODES[$TASK_ID]}"
+mkdir -p "$OUTPUT_ROOT/logs"
+exec > >(tee -a "$OUTPUT_ROOT/logs/${MODE}.log") 2>&1
+
+args=(
+  "$PYTHON" scripts/06_run_vllm_oracle.py
+  --trace-root "$TRACE_ROOT"
+  --prompt-root "$PROMPT_ROOT"
+  --output "$OUTPUT_ROOT/${MODE}.json"
+  --mode "$MODE"
+  --max-num-seqs "$MAX_NUM_SEQS"
+  --gpu-memory-utilization "$GPU_MEMORY_UTILIZATION"
+)
+if [[ -n "$MAX_GROUPS_PER_DATASET" ]]; then
+  args+=(--max-groups-per-dataset "$MAX_GROUPS_PER_DATASET")
+fi
+if [[ "$PREFIX_CACHING" == "1" ]]; then
+  args+=(--enable-prefix-caching)
+fi
+if [[ "$ENFORCE_EAGER" == "1" ]]; then
+  args+=(--enforce-eager)
+fi
+
+echo "mode=$MODE trace_root=$TRACE_ROOT max_num_seqs=$MAX_NUM_SEQS n=16"
+echo "prefix_caching=$PREFIX_CACHING max_groups=$MAX_GROUPS_PER_DATASET"
+"${args[@]}"

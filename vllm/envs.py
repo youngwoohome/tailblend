@@ -268,6 +268,39 @@ if TYPE_CHECKING:
     # Supported values: off, ttft_guarded, ttft_fair_guarded,
     # ttft_cost_guarded (legacy alias for ttft_fair_guarded).
     VLLM_TAIL_BLEND_ADMISSION_MODE: str = "off"
+    # Optional resident-window controller for batch inference. A value of zero
+    # preserves stock eager running-request scheduling.
+    VLLM_TAIL_BLEND_ACTIVE_TARGET: int = 0
+    # Derive the active decode width from live KV pressure. Unlike the fixed
+    # target experiment, this leaves stock scheduling untouched below the high
+    # watermark.
+    VLLM_TAIL_BLEND_AUTO_ACTIVE_SET: bool = False
+    # Active-set ranking used after pressure control chooses a decode width.
+    # oracle_total_length is only for replay upper-bound experiments.
+    VLLM_TAIL_BLEND_ACTIVE_SELECTION: str = "reactive_tail"
+    VLLM_TAIL_BLEND_MIN_ACTIVE_TARGET: int = 64
+    VLLM_TAIL_BLEND_WARMUP_TOKENS: int = 0
+    VLLM_TAIL_BLEND_PROBE_FRACTION: float = 0.25
+    VLLM_TAIL_BLEND_PARENT_LOCALITY: bool = False
+    VLLM_TAIL_BLEND_KV_HIGH_WATERMARK: float = 0.85
+    VLLM_TAIL_BLEND_KV_CRITICAL_WATERMARK: float = 0.95
+    # Shape of automatic active-width reduction between memory watermarks.
+    # Supported values: linear, quadratic, step.
+    VLLM_TAIL_BLEND_WIDTH_CURVE: str = "linear"
+    # Width trigger. ``utilization`` uses the watermarks above. ``burst``
+    # derives width from near-horizon cache allocation demand and free blocks.
+    VLLM_TAIL_BLEND_WIDTH_TRIGGER: str = "utilization"
+    VLLM_TAIL_BLEND_BURST_HORIZON_TOKENS: int = 32
+    # Fraction of a pressure-limited active set reserved for requests expected
+    # to release the most resident cache per remaining decode token.
+    VLLM_TAIL_BLEND_RELEASE_QUOTA: float = 0.25
+    VLLM_TAIL_BLEND_MPC_PROFILE_PATH: str = ""
+    VLLM_TAIL_BLEND_MPC_HORIZON_TOKENS: int = 32
+    VLLM_TAIL_BLEND_MPC_REPLAN_INTERVAL: int = 8
+    VLLM_TAIL_BLEND_MPC_UNCERTAINTY_MULTIPLIER: float = 1.0
+    # Oracle-only replay experiment: fraction of memory-safe waiting admissions
+    # selected by known final output length instead of FCFS.
+    VLLM_TAIL_BLEND_ORACLE_TAIL_QUOTA: float = 0.0
     # Deprecated aliases retained for older experiment scripts.
     VLLM_EAGER_TAIL_BLEND_PILOT_K: int = 0
     VLLM_EAGER_TAIL_BLEND_PREEMPTION: bool = False
@@ -1781,6 +1814,60 @@ environment_variables: dict[str, Callable[[], Any]] = {
     ),
     "VLLM_TAIL_BLEND_ADMISSION_MODE": lambda: os.getenv(
         "VLLM_TAIL_BLEND_ADMISSION_MODE", "off"
+    ),
+    "VLLM_TAIL_BLEND_ACTIVE_TARGET": lambda: int(
+        os.getenv("VLLM_TAIL_BLEND_ACTIVE_TARGET", "0")
+    ),
+    "VLLM_TAIL_BLEND_AUTO_ACTIVE_SET": lambda: bool(
+        int(os.getenv("VLLM_TAIL_BLEND_AUTO_ACTIVE_SET", "0"))
+    ),
+    "VLLM_TAIL_BLEND_ACTIVE_SELECTION": lambda: os.getenv(
+        "VLLM_TAIL_BLEND_ACTIVE_SELECTION", "reactive_tail"
+    ),
+    "VLLM_TAIL_BLEND_MIN_ACTIVE_TARGET": lambda: int(
+        os.getenv("VLLM_TAIL_BLEND_MIN_ACTIVE_TARGET", "64")
+    ),
+    "VLLM_TAIL_BLEND_WARMUP_TOKENS": lambda: int(
+        os.getenv("VLLM_TAIL_BLEND_WARMUP_TOKENS", "0")
+    ),
+    "VLLM_TAIL_BLEND_PROBE_FRACTION": lambda: float(
+        os.getenv("VLLM_TAIL_BLEND_PROBE_FRACTION", "0.25")
+    ),
+    "VLLM_TAIL_BLEND_PARENT_LOCALITY": lambda: bool(
+        int(os.getenv("VLLM_TAIL_BLEND_PARENT_LOCALITY", "0"))
+    ),
+    "VLLM_TAIL_BLEND_KV_HIGH_WATERMARK": lambda: float(
+        os.getenv("VLLM_TAIL_BLEND_KV_HIGH_WATERMARK", "0.85")
+    ),
+    "VLLM_TAIL_BLEND_KV_CRITICAL_WATERMARK": lambda: float(
+        os.getenv("VLLM_TAIL_BLEND_KV_CRITICAL_WATERMARK", "0.95")
+    ),
+    "VLLM_TAIL_BLEND_WIDTH_CURVE": lambda: os.getenv(
+        "VLLM_TAIL_BLEND_WIDTH_CURVE", "linear"
+    ),
+    "VLLM_TAIL_BLEND_WIDTH_TRIGGER": lambda: os.getenv(
+        "VLLM_TAIL_BLEND_WIDTH_TRIGGER", "utilization"
+    ),
+    "VLLM_TAIL_BLEND_BURST_HORIZON_TOKENS": lambda: int(
+        os.getenv("VLLM_TAIL_BLEND_BURST_HORIZON_TOKENS", "32")
+    ),
+    "VLLM_TAIL_BLEND_RELEASE_QUOTA": lambda: float(
+        os.getenv("VLLM_TAIL_BLEND_RELEASE_QUOTA", "0.25")
+    ),
+    "VLLM_TAIL_BLEND_MPC_PROFILE_PATH": lambda: os.getenv(
+        "VLLM_TAIL_BLEND_MPC_PROFILE_PATH", ""
+    ),
+    "VLLM_TAIL_BLEND_MPC_HORIZON_TOKENS": lambda: int(
+        os.getenv("VLLM_TAIL_BLEND_MPC_HORIZON_TOKENS", "32")
+    ),
+    "VLLM_TAIL_BLEND_MPC_REPLAN_INTERVAL": lambda: int(
+        os.getenv("VLLM_TAIL_BLEND_MPC_REPLAN_INTERVAL", "8")
+    ),
+    "VLLM_TAIL_BLEND_MPC_UNCERTAINTY_MULTIPLIER": lambda: float(
+        os.getenv("VLLM_TAIL_BLEND_MPC_UNCERTAINTY_MULTIPLIER", "1.0")
+    ),
+    "VLLM_TAIL_BLEND_ORACLE_TAIL_QUOTA": lambda: float(
+        os.getenv("VLLM_TAIL_BLEND_ORACLE_TAIL_QUOTA", "0.0")
     ),
     "VLLM_EAGER_TAIL_BLEND_PILOT_K": lambda: int(
         os.getenv(

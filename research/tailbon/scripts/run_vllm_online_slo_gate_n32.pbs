@@ -1,0 +1,124 @@
+#!/bin/bash
+#PBS -N tb_online_slo_n32
+#PBS -l select=1:ncpus=4:mem=32gb:ngpus=1
+#PBS -l walltime=16:00:00
+#PBS -j oe
+#PBS -J 0-2
+
+set -euo pipefail
+
+ROOT="${TAILBON_ROOT:-${PBS_O_WORKDIR:-$(pwd)}}"
+REPO_ROOT="${TAILBLEND_ROOT:-$(cd "$ROOT/../.." && pwd)}"
+cd "$ROOT"
+
+export CUDA_VISIBLE_DEVICES=0
+export VLLM_USE_FLASHINFER_SAMPLER="${VLLM_USE_FLASHINFER_SAMPLER:-0}"
+
+PYTHON="${PYTHON:-$REPO_ROOT/.venv-gpu/bin/python}"
+TRACE_ROOT="${TRACE_ROOT:-data/raw_traces/max_tokens_8192/bon32_seed0}"
+OUTPUT_BASE="${OUTPUT_BASE:-results/online_slo_gate/max_tokens_8192/bon_n_32/groups_per_dataset_04/max_num_seqs_512/pilot_01}"
+MAX_NUM_SEQS="${MAX_NUM_SEQS:-512}"
+MAX_GROUPS_PER_DATASET="${MAX_GROUPS_PER_DATASET:-4}"
+GPU_MEMORY_UTILIZATION="${GPU_MEMORY_UTILIZATION:-0.90}"
+PREFIX_CACHING="${PREFIX_CACHING:-1}"
+ENFORCE_EAGER="${ENFORCE_EAGER:-1}"
+
+TASK_ID="${PBS_ARRAY_INDEX:-${PBS_ARRAYID:-0}}"
+if (( TASK_ID < 0 || TASK_ID > 2 )); then
+  echo "array index must be 0, 1, or 2; got $TASK_ID" >&2
+  exit 2
+fi
+REPEAT=$((TASK_ID + 1))
+OUTPUT_ROOT="$OUTPUT_BASE/repeat_$(printf '%02d' "$REPEAT")"
+ARRIVAL_SEED=$((7300 + TASK_ID))
+PARENT_ORDER_SEED=$((9100 + TASK_ID))
+
+"$PYTHON" -c \
+  "from tailbon.trace import load_trace_root; traces = load_trace_root('$TRACE_ROOT'); assert len(traces) == 4; assert all(t.bon_n == 32 and len(t.groups) >= $MAX_GROUPS_PER_DATASET for t in traces)"
+
+mkdir -p "$OUTPUT_ROOT/logs"
+
+common_args=(
+  --trace-root "$TRACE_ROOT"
+  --prompt-root data/prompts
+  --max-num-seqs "$MAX_NUM_SEQS"
+  --max-groups-per-dataset "$MAX_GROUPS_PER_DATASET"
+  --gpu-memory-utilization "$GPU_MEMORY_UTILIZATION"
+)
+if [[ "$PREFIX_CACHING" == "1" ]]; then
+  common_args+=(--enable-prefix-caching)
+fi
+if [[ "$ENFORCE_EAGER" == "1" ]]; then
+  common_args+=(--enforce-eager)
+fi
+
+run_case() {
+  local name=$1
+  local mode=$2
+  shift 2
+  local output="$OUTPUT_ROOT/$name.json"
+  if [[ -f "$output" ]]; then
+    echo "refusing to overwrite existing result: $output" >&2
+    exit 1
+  fi
+  echo "case=$name mode=$mode repeat=$REPEAT host=$(hostname) date=$(date -Is)"
+  "$PYTHON" scripts/06_run_vllm_oracle.py \
+    "${common_args[@]}" \
+    --output "$output" \
+    --mode "$mode" \
+    "$@" \
+    > >(tee -a "$OUTPUT_ROOT/logs/$name.log") 2>&1
+}
+
+# Per-repeat calibration avoids carrying throughput and clock variation across GPUs.
+run_case calibration_serial_fcfs fcfs \
+  --arrival-mode serial \
+  --parent-order-seed "$PARENT_ORDER_SEED"
+run_case calibration_saturation_fcfs fcfs --arrival-mode batch
+
+SATURATION_RATE=$(
+  "$PYTHON" -c \
+    "import json; d=json.load(open('$OUTPUT_ROOT/calibration_saturation_fcfs.json')); print(d['metrics']['parent_requests']/d['metrics']['bct_s'])"
+)
+printf 'saturation_rate_requests_s=%s\n' "$SATURATION_RATE" \
+  > "$OUTPUT_ROOT/calibration.env"
+
+case "$TASK_ID" in
+  0)
+    CASES=(
+      "070:fcfs" "070:adaptive_width_fcfs"
+      "090:adaptive_width_fcfs" "090:fcfs"
+      "110:fcfs" "110:adaptive_width_fcfs"
+    )
+    ;;
+  1)
+    CASES=(
+      "090:fcfs" "090:adaptive_width_fcfs"
+      "110:adaptive_width_fcfs" "110:fcfs"
+      "070:adaptive_width_fcfs" "070:fcfs"
+    )
+    ;;
+  2)
+    CASES=(
+      "110:fcfs" "110:adaptive_width_fcfs"
+      "070:fcfs" "070:adaptive_width_fcfs"
+      "090:adaptive_width_fcfs" "090:fcfs"
+    )
+    ;;
+esac
+
+for case_spec in "${CASES[@]}"; do
+  load_label=${case_spec%%:*}
+  mode=${case_spec#*:}
+  load_factor=$(
+    "$PYTHON" -c "print(int('$load_label') / 100.0)"
+  )
+  arrival_rate=$(
+    "$PYTHON" -c "print(float('$SATURATION_RATE') * float('$load_factor'))"
+  )
+  run_case "load_${load_label}_${mode}" "$mode" \
+    --arrival-mode poisson \
+    --arrival-rate "$arrival_rate" \
+    --arrival-seed "$ARRIVAL_SEED" \
+    --parent-order-seed "$PARENT_ORDER_SEED"
+done

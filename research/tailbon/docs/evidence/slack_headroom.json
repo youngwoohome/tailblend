@@ -1,0 +1,252 @@
+{
+  "best_slack": "slack_headroom_h64",
+  "comparisons": {
+    "fcfs": {
+      "bct_gain_vs_fcfs": 0.0,
+      "bct_gain_vs_step_mean": -0.1719310561020841,
+      "bct_s": 1347.194731806405,
+      "boundary_admitted_crossings": 0,
+      "boundary_candidate_crossings": 0,
+      "boundary_defer_step_fraction": 0.0,
+      "boundary_defer_steps": 0,
+      "boundary_deferred_crossings": 0,
+      "mean_gpu_util_pct": 83.07274180655476,
+      "mean_parent_completion_s": 1095.114372376587,
+      "mean_running_width": 351.490183854302,
+      "p95_gpu_util_pct": 100.0,
+      "p99_parent_completion_s": 1340.0712890740142,
+      "parent_gain_vs_fcfs": 0.0,
+      "parent_gain_vs_step_mean": -0.2418435746895733,
+      "per_dataset": {
+        "chat_ultrachat": {
+          "mean_parent_completion_s": 1045.767197026665,
+          "parent_gain_vs_step_mean": -0.46606780206357873
+        },
+        "gsm8k": {
+          "mean_parent_completion_s": 972.5204522069255,
+          "parent_gain_vs_step_mean": -0.4125943778417089
+        },
+        "longbench_qasper": {
+          "mean_parent_completion_s": 1113.5001685930504,
+          "parent_gain_vs_step_mean": -0.101735644580864
+        },
+        "mbpp": {
+          "mean_parent_completion_s": 1248.669671679707,
+          "parent_gain_vs_step_mean": -0.11995735849500341
+        }
+      },
+      "preempted_output_tokens": 1869588,
+      "preemptions": 561,
+      "request_throughput_s": 0.023753062006924827,
+      "steps": 15377,
+      "throughput_tokens_s": 3075.855258462717
+    },
+    "slack_headroom_h16": {
+      "bct_gain_vs_fcfs": -1.007554047289179,
+      "bct_gain_vs_step_mean": -1.352714934821621,
+      "bct_s": 2704.5662363246083,
+      "boundary_admitted_crossings": 120434,
+      "boundary_candidate_crossings": 33381414,
+      "boundary_defer_step_fraction": 0.8628107855725459,
+      "boundary_defer_steps": 73917,
+      "boundary_deferred_crossings": 33260980,
+      "mean_gpu_util_pct": 50.30408892417626,
+      "mean_parent_completion_s": 2430.141717632768,
+      "mean_running_width": 424.0084045024963,
+      "p95_gpu_util_pct": 100.0,
+      "p99_parent_completion_s": 2700.15049963035,
+      "parent_gain_vs_fcfs": -1.2190757229849352,
+      "parent_gain_vs_step_mean": -1.7557449283384612,
+      "per_dataset": {
+        "chat_ultrachat": {
+          "mean_parent_completion_s": 2235.9161688625145,
+          "parent_gain_vs_step_mean": -2.1345453487188526
+        },
+        "gsm8k": {
+          "mean_parent_completion_s": 2250.940473817376,
+          "parent_gain_vs_step_mean": -2.2695105290127437
+        },
+        "longbench_qasper": {
+          "mean_parent_completion_s": 2569.004872022694,
+          "parent_gain_vs_step_mean": -1.5418624248486423
+        },
+        "mbpp": {
+          "mean_parent_completion_s": 2664.705355828488,
+          "parent_gain_vs_step_mean": -1.3900287154941573
+        }
+      },
+      "preempted_output_tokens": 0,
+      "preemptions": 0,
+      "request_throughput_s": 0.011831841857009445,
+      "steps": 85671,
+      "throughput_tokens_s": 1532.1406975897241
+    },
+    "slack_headroom_h32": {
+      "bct_gain_vs_fcfs": -0.9975051239308783,
+      "bct_gain_vs_step_mean": -1.3409382894576385,
+      "bct_s": 2691.028379715979,
+      "boundary_admitted_crossings": 241142,
+      "boundary_candidate_crossings": 34169556,
+      "boundary_defer_step_fraction": 0.8683841509346498,
+      "boundary_defer_steps": 74932,
+      "boundary_deferred_crossings": 33928414,
+      "mean_gpu_util_pct": 50.792610250297976,
+      "mean_parent_completion_s": 2426.6323600174815,
+      "mean_running_width": 429.1652503442673,
+      "p95_gpu_util_pct": 100.0,
+      "p99_parent_completion_s": 2686.849333281334,
+      "parent_gain_vs_fcfs": -1.2158711649005856,
+      "parent_gain_vs_step_mean": -1.751765368471692,
+      "per_dataset": {
+        "chat_ultrachat": {
+          "mean_parent_completion_s": 2291.748289413893,
+          "parent_gain_vs_step_mean": -2.2128167598838187
+        },
+        "gsm8k": {
+          "mean_parent_completion_s": 2221.8462039024744,
+          "parent_gain_vs_step_mean": -2.2272508500353654
+        },
+        "longbench_qasper": {
+          "mean_parent_completion_s": 2546.305362275484,
+          "parent_gain_vs_step_mean": -1.5194027434687898
+        },
+        "mbpp": {
+          "mean_parent_completion_s": 2646.6295844780743,
+          "parent_gain_vs_step_mean": -1.3738161865975944
+        }
+      },
+      "preempted_output_tokens": 0,
+      "preemptions": 0,
+      "request_throughput_s": 0.011891364744127074,
+      "steps": 86290,
+      "throughput_tokens_s": 1539.8484948112473
+    },
+    "slack_headroom_h64": {
+      "bct_gain_vs_fcfs": -0.72190859706337,
+      "bct_gain_vs_step_mean": -1.0179581606677333,
+      "bct_s": 2319.7461906159297,
+      "boundary_admitted_crossings": 483337,
+      "boundary_candidate_crossings": 26568297,
+      "boundary_defer_step_fraction": 0.8354049457019495,
+      "boundary_defer_steps": 57465,
+      "boundary_deferred_crossings": 26084960,
+      "mean_gpu_util_pct": 49.7853177051203,
+      "mean_parent_completion_s": 2052.231973854856,
+      "mean_running_width": 422.66923657953396,
+      "p95_gpu_util_pct": 100.0,
+      "p99_parent_completion_s": 2315.2924801165827,
+      "parent_gain_vs_fcfs": -0.8739887135269339,
+      "parent_gain_vs_step_mean": -1.3272008429342024,
+      "per_dataset": {
+        "chat_ultrachat": {
+          "mean_parent_completion_s": 1927.9448966369066,
+          "parent_gain_vs_step_mean": -1.7027984288936282
+        },
+        "gsm8k": {
+          "mean_parent_completion_s": 1846.1691732143229,
+          "parent_gain_vs_step_mean": -1.6815767099901997
+        },
+        "longbench_qasper": {
+          "mean_parent_completion_s": 2155.9533827202713,
+          "parent_gain_vs_step_mean": -1.1331749709556684
+        },
+        "mbpp": {
+          "mean_parent_completion_s": 2278.860442847921,
+          "parent_gain_vs_step_mean": -1.0439565241601994
+        }
+      },
+      "preempted_output_tokens": 0,
+      "preemptions": 0,
+      "request_throughput_s": 0.013794612587122512,
+      "steps": 68788,
+      "throughput_tokens_s": 1786.3057677442553
+    },
+    "step_090": {
+      "bct_gain_vs_fcfs": 0.14516494582096415,
+      "bct_gain_vs_step_mean": -0.0018077478371197604,
+      "bct_s": 1151.6292815534398,
+      "boundary_admitted_crossings": 0,
+      "boundary_candidate_crossings": 0,
+      "boundary_defer_step_fraction": 0.0,
+      "boundary_defer_steps": 0,
+      "boundary_deferred_crossings": 0,
+      "mean_gpu_util_pct": 75.54511278195488,
+      "mean_parent_completion_s": 884.344995807043,
+      "mean_running_width": 362.59724226041493,
+      "p95_gpu_util_pct": 100.0,
+      "p99_parent_completion_s": 1146.6204764991471,
+      "parent_gain_vs_fcfs": 0.19246334619108146,
+      "parent_gain_vs_step_mean": -0.0028342048589238087,
+      "per_dataset": {
+        "chat_ultrachat": {
+          "mean_parent_completion_s": 716.4333190680748,
+          "parent_gain_vs_step_mean": -0.004372506995422103
+        },
+        "gsm8k": {
+          "mean_parent_completion_s": 691.1568095066762,
+          "parent_gain_vs_step_mean": -0.003911250504384114
+        },
+        "longbench_qasper": {
+          "mean_parent_completion_s": 1012.8922831943812,
+          "parent_gain_vs_step_mean": -0.0021907171564926387
+        },
+        "mbpp": {
+          "mean_parent_completion_s": 1116.89757145904,
+          "parent_gain_vs_step_mean": -0.0017682676300397146
+        }
+      },
+      "preempted_output_tokens": 18,
+      "preemptions": 7,
+      "request_throughput_s": 0.02778671966106576,
+      "steps": 16300,
+      "throughput_tokens_s": 3598.1856890703884
+    },
+    "step_090_post": {
+      "bct_gain_vs_fcfs": 0.14825002122315112,
+      "bct_gain_vs_step_mean": 0.0018077478371197604,
+      "bct_s": 1147.473084224388,
+      "boundary_admitted_crossings": 0,
+      "boundary_candidate_crossings": 0,
+      "boundary_defer_step_fraction": 0.0,
+      "boundary_defer_steps": 0,
+      "boundary_deferred_crossings": 0,
+      "mean_gpu_util_pct": 75.24157303370787,
+      "mean_parent_completion_s": 879.3463332725239,
+      "mean_running_width": 361.7573339205212,
+      "p95_gpu_util_pct": 100.0,
+      "p99_parent_completion_s": 1142.550767564516,
+      "parent_gain_vs_fcfs": 0.19702785804537404,
+      "parent_gain_vs_step_mean": 0.0028342048589238087,
+      "per_dataset": {
+        "chat_ultrachat": {
+          "mean_parent_completion_s": 710.195375122855,
+          "parent_gain_vs_step_mean": 0.004372506995422103
+        },
+        "gsm8k": {
+          "mean_parent_completion_s": 685.7712987487614,
+          "parent_gain_vs_step_mean": 0.003911250504384114
+        },
+        "longbench_qasper": {
+          "mean_parent_completion_s": 1008.464063167022,
+          "parent_gain_vs_step_mean": 0.0021907171564926387
+        },
+        "mbpp": {
+          "mean_parent_completion_s": 1112.9545960514572,
+          "parent_gain_vs_step_mean": 0.0017682676300397146
+        }
+      },
+      "preempted_output_tokens": 18,
+      "preemptions": 7,
+      "request_throughput_s": 0.0278873643660494,
+      "steps": 16300,
+      "throughput_tokens_s": 3611.218473852835
+    }
+  },
+  "decision": "slack_headroom_not_ready",
+  "note": "SlackHeadroom preserves FCFS order but does not choose a fixed decode width. It admits zero-cost decode candidates and admits boundary-crossing candidates only while predicted allocation demand fits current free-block slack.",
+  "step_baseline": {
+    "bct_drift_fraction": 0.003615495674239521,
+    "bct_mean_s": 1149.551182888914,
+    "parent_mean_s": 881.8456645397835
+  }
+}

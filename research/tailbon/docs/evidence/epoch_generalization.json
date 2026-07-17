@@ -1,0 +1,743 @@
+{
+  "complete": true,
+  "configurations": {
+    "bon_n_08/memory_085": {
+      "aggregate": {
+        "epoch_bct_gain_vs_fcfs": {
+          "max": -0.012260853269082975,
+          "mean": -0.01448185418538294,
+          "min": -0.016546728160683102,
+          "stdev": 0.002147198782807863
+        },
+        "epoch_bct_gain_vs_step": {
+          "max": 0.021304524549567657,
+          "mean": 0.007531902082739232,
+          "min": -0.008741848040605538,
+          "stdev": 0.015178532739448861
+        },
+        "epoch_parent_gain_vs_fcfs": {
+          "max": -0.013230419078541744,
+          "mean": -0.01491157947767059,
+          "min": -0.016694948118379935,
+          "stdev": 0.001734524505579488
+        },
+        "epoch_parent_gain_vs_step": {
+          "max": 0.021454740680187847,
+          "mean": 0.007686605884139213,
+          "min": -0.009006791005985901,
+          "stdev": 0.01544001609151436
+        },
+        "epoch_preemptions": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "stdev": 0.0
+        },
+        "epoch_pressure_fraction": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "stdev": 0.0
+        },
+        "fcfs_preemptions": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "stdev": 0.0
+        }
+      },
+      "complete_repeats": 3,
+      "pressure_regime": false,
+      "repeats": [
+        {
+          "epoch_bct_gain_vs_fcfs": -0.014637981126382746,
+          "epoch_bct_gain_vs_step": 0.021304524549567657,
+          "epoch_parent_gain_vs_fcfs": -0.01480937123609009,
+          "epoch_parent_gain_vs_step": 0.021454740680187847,
+          "epoch_preemptions": 0,
+          "epoch_pressure_fraction": 0.0,
+          "fcfs_preemptions": 0,
+          "repeat": "repeat_01"
+        },
+        {
+          "epoch_bct_gain_vs_fcfs": -0.016546728160683102,
+          "epoch_bct_gain_vs_step": 0.010033029739255577,
+          "epoch_parent_gain_vs_fcfs": -0.016694948118379935,
+          "epoch_parent_gain_vs_step": 0.010611867978215695,
+          "epoch_preemptions": 0,
+          "epoch_pressure_fraction": 0.0,
+          "fcfs_preemptions": 0,
+          "repeat": "repeat_02"
+        },
+        {
+          "epoch_bct_gain_vs_fcfs": -0.012260853269082975,
+          "epoch_bct_gain_vs_step": -0.008741848040605538,
+          "epoch_parent_gain_vs_fcfs": -0.013230419078541744,
+          "epoch_parent_gain_vs_step": -0.009006791005985901,
+          "epoch_preemptions": 0,
+          "epoch_pressure_fraction": 0.0,
+          "fcfs_preemptions": 0,
+          "repeat": "repeat_03"
+        }
+      ]
+    },
+    "bon_n_08/memory_090": {
+      "aggregate": {
+        "epoch_bct_gain_vs_fcfs": {
+          "max": 0.038710150482131486,
+          "mean": -0.0055599380336492435,
+          "min": -0.0694739722383131,
+          "stdev": 0.056704184623966654
+        },
+        "epoch_bct_gain_vs_step": {
+          "max": 0.014602907357366598,
+          "mean": -0.030173633079264458,
+          "min": -0.06790640070445289,
+          "stdev": 0.0417032076796794
+        },
+        "epoch_parent_gain_vs_fcfs": {
+          "max": 0.0363539861314316,
+          "mean": -0.006474284449653106,
+          "min": -0.06799365581878122,
+          "stdev": 0.05462715013291515
+        },
+        "epoch_parent_gain_vs_step": {
+          "max": 0.012756900216177829,
+          "mean": -0.029561491567221623,
+          "min": -0.06610644233547251,
+          "stdev": 0.039747404512386536
+        },
+        "epoch_preemptions": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "stdev": 0.0
+        },
+        "epoch_pressure_fraction": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "stdev": 0.0
+        },
+        "fcfs_preemptions": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "stdev": 0.0
+        }
+      },
+      "complete_repeats": 3,
+      "pressure_regime": false,
+      "repeats": [
+        {
+          "epoch_bct_gain_vs_fcfs": 0.014084007655233884,
+          "epoch_bct_gain_vs_step": 0.014602907357366598,
+          "epoch_parent_gain_vs_fcfs": 0.012216816338390305,
+          "epoch_parent_gain_vs_step": 0.012756900216177829,
+          "epoch_preemptions": 0,
+          "epoch_pressure_fraction": 0.0,
+          "fcfs_preemptions": 0,
+          "repeat": "repeat_01"
+        },
+        {
+          "epoch_bct_gain_vs_fcfs": -0.0694739722383131,
+          "epoch_bct_gain_vs_step": -0.06790640070445289,
+          "epoch_parent_gain_vs_fcfs": -0.06799365581878122,
+          "epoch_parent_gain_vs_step": -0.06610644233547251,
+          "epoch_preemptions": 0,
+          "epoch_pressure_fraction": 0.0,
+          "fcfs_preemptions": 0,
+          "repeat": "repeat_02"
+        },
+        {
+          "epoch_bct_gain_vs_fcfs": 0.038710150482131486,
+          "epoch_bct_gain_vs_step": -0.03721740589070708,
+          "epoch_parent_gain_vs_fcfs": 0.0363539861314316,
+          "epoch_parent_gain_vs_step": -0.035334932582370186,
+          "epoch_preemptions": 0,
+          "epoch_pressure_fraction": 0.0,
+          "fcfs_preemptions": 0,
+          "repeat": "repeat_03"
+        }
+      ]
+    },
+    "bon_n_08/memory_095": {
+      "aggregate": {
+        "epoch_bct_gain_vs_fcfs": {
+          "max": 0.01984066073071868,
+          "mean": 0.005246106282345564,
+          "min": -0.014477793959229946,
+          "stdev": 0.0177248899651365
+        },
+        "epoch_bct_gain_vs_step": {
+          "max": 0.031949674999906835,
+          "mean": 0.008752487115185508,
+          "min": -0.007361320844179304,
+          "stdev": 0.020590514853656455
+        },
+        "epoch_parent_gain_vs_fcfs": {
+          "max": 0.01987709323982822,
+          "mean": 0.009537949036859202,
+          "min": -0.0024744583593654525,
+          "stdev": 0.011269331036413935
+        },
+        "epoch_parent_gain_vs_step": {
+          "max": 0.03260203479113563,
+          "mean": 0.013285137244255113,
+          "min": -0.006684414791619725,
+          "stdev": 0.019651354879908357
+        },
+        "epoch_preemptions": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "stdev": 0.0
+        },
+        "epoch_pressure_fraction": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "stdev": 0.0
+        },
+        "fcfs_preemptions": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "stdev": 0.0
+        }
+      },
+      "complete_repeats": 3,
+      "pressure_regime": false,
+      "repeats": [
+        {
+          "epoch_bct_gain_vs_fcfs": 0.010375452075547957,
+          "epoch_bct_gain_vs_step": -0.007361320844179304,
+          "epoch_parent_gain_vs_fcfs": 0.011211212230114839,
+          "epoch_parent_gain_vs_step": -0.006684414791619725,
+          "epoch_preemptions": 0,
+          "epoch_pressure_fraction": 0.0,
+          "fcfs_preemptions": 0,
+          "repeat": "repeat_01"
+        },
+        {
+          "epoch_bct_gain_vs_fcfs": 0.01984066073071868,
+          "epoch_bct_gain_vs_step": 0.031949674999906835,
+          "epoch_parent_gain_vs_fcfs": 0.01987709323982822,
+          "epoch_parent_gain_vs_step": 0.03260203479113563,
+          "epoch_preemptions": 0,
+          "epoch_pressure_fraction": 0.0,
+          "fcfs_preemptions": 0,
+          "repeat": "repeat_02"
+        },
+        {
+          "epoch_bct_gain_vs_fcfs": -0.014477793959229946,
+          "epoch_bct_gain_vs_step": 0.0016691071898289932,
+          "epoch_parent_gain_vs_fcfs": -0.0024744583593654525,
+          "epoch_parent_gain_vs_step": 0.013937791733249433,
+          "epoch_preemptions": 0,
+          "epoch_pressure_fraction": 0.0,
+          "fcfs_preemptions": 0,
+          "repeat": "repeat_03"
+        }
+      ]
+    },
+    "bon_n_16/memory_085": {
+      "aggregate": {
+        "epoch_bct_gain_vs_fcfs": {
+          "max": 0.008887267459253261,
+          "mean": -0.01109898954452502,
+          "min": -0.03059027558518529,
+          "stdev": 0.01974342544740203
+        },
+        "epoch_bct_gain_vs_step": {
+          "max": 0.010523514161670765,
+          "mean": -0.006099652140981793,
+          "min": -0.02305466192146591,
+          "stdev": 0.016791547496817185
+        },
+        "epoch_parent_gain_vs_fcfs": {
+          "max": 0.009056835658102395,
+          "mean": -0.011287898214996513,
+          "min": -0.031088363096456528,
+          "stdev": 0.020078132814388007
+        },
+        "epoch_parent_gain_vs_step": {
+          "max": 0.011071287217545817,
+          "mean": -0.006187782427141932,
+          "min": -0.02390398893140187,
+          "stdev": 0.017492118682568784
+        },
+        "epoch_preemptions": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "stdev": 0.0
+        },
+        "epoch_pressure_fraction": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "stdev": 0.0
+        },
+        "fcfs_preemptions": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "stdev": 0.0
+        }
+      },
+      "complete_repeats": 3,
+      "pressure_regime": false,
+      "repeats": [
+        {
+          "epoch_bct_gain_vs_fcfs": 0.008887267459253261,
+          "epoch_bct_gain_vs_step": 0.010523514161670765,
+          "epoch_parent_gain_vs_fcfs": 0.009056835658102395,
+          "epoch_parent_gain_vs_step": 0.011071287217545817,
+          "epoch_preemptions": 0,
+          "epoch_pressure_fraction": 0.0,
+          "fcfs_preemptions": 0,
+          "repeat": "repeat_01"
+        },
+        {
+          "epoch_bct_gain_vs_fcfs": -0.011593960507643034,
+          "epoch_bct_gain_vs_step": -0.02305466192146591,
+          "epoch_parent_gain_vs_fcfs": -0.01183216720663541,
+          "epoch_parent_gain_vs_step": -0.02390398893140187,
+          "epoch_preemptions": 0,
+          "epoch_pressure_fraction": 0.0,
+          "fcfs_preemptions": 0,
+          "repeat": "repeat_02"
+        },
+        {
+          "epoch_bct_gain_vs_fcfs": -0.03059027558518529,
+          "epoch_bct_gain_vs_step": -0.005767808663150234,
+          "epoch_parent_gain_vs_fcfs": -0.031088363096456528,
+          "epoch_parent_gain_vs_step": -0.005730645567569743,
+          "epoch_preemptions": 0,
+          "epoch_pressure_fraction": 0.0,
+          "fcfs_preemptions": 0,
+          "repeat": "repeat_03"
+        }
+      ]
+    },
+    "bon_n_16/memory_090": {
+      "aggregate": {
+        "epoch_bct_gain_vs_fcfs": {
+          "max": 0.016225963058126208,
+          "mean": 0.005308631792810864,
+          "min": -0.007966597034390867,
+          "stdev": 0.012267426447375782
+        },
+        "epoch_bct_gain_vs_step": {
+          "max": 0.010877364926165166,
+          "mean": -0.012088044605831223,
+          "min": -0.04308612606518404,
+          "stdev": 0.027864088962547506
+        },
+        "epoch_parent_gain_vs_fcfs": {
+          "max": 0.015935791834065356,
+          "mean": 0.004934990173559701,
+          "min": -0.007864569720318706,
+          "stdev": 0.012001706166893332
+        },
+        "epoch_parent_gain_vs_step": {
+          "max": 0.010642607327809629,
+          "mean": -0.012484616368518114,
+          "min": -0.043161352889628836,
+          "stdev": 0.02768506622149561
+        },
+        "epoch_preemptions": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "stdev": 0.0
+        },
+        "epoch_pressure_fraction": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "stdev": 0.0
+        },
+        "fcfs_preemptions": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "stdev": 0.0
+        }
+      },
+      "complete_repeats": 3,
+      "pressure_regime": false,
+      "repeats": [
+        {
+          "epoch_bct_gain_vs_fcfs": -0.007966597034390867,
+          "epoch_bct_gain_vs_step": -0.04308612606518404,
+          "epoch_parent_gain_vs_fcfs": -0.007864569720318706,
+          "epoch_parent_gain_vs_step": -0.043161352889628836,
+          "epoch_preemptions": 0,
+          "epoch_pressure_fraction": 0.0,
+          "fcfs_preemptions": 0,
+          "repeat": "repeat_01"
+        },
+        {
+          "epoch_bct_gain_vs_fcfs": 0.016225963058126208,
+          "epoch_bct_gain_vs_step": 0.010877364926165166,
+          "epoch_parent_gain_vs_fcfs": 0.015935791834065356,
+          "epoch_parent_gain_vs_step": 0.010642607327809629,
+          "epoch_preemptions": 0,
+          "epoch_pressure_fraction": 0.0,
+          "fcfs_preemptions": 0,
+          "repeat": "repeat_02"
+        },
+        {
+          "epoch_bct_gain_vs_fcfs": 0.0076665293546972525,
+          "epoch_bct_gain_vs_step": -0.004055372678474791,
+          "epoch_parent_gain_vs_fcfs": 0.00673374840693245,
+          "epoch_parent_gain_vs_step": -0.004935103543735131,
+          "epoch_preemptions": 0,
+          "epoch_pressure_fraction": 0.0,
+          "fcfs_preemptions": 0,
+          "repeat": "repeat_03"
+        }
+      ]
+    },
+    "bon_n_16/memory_095": {
+      "aggregate": {
+        "epoch_bct_gain_vs_fcfs": {
+          "max": 0.017371499814835784,
+          "mean": -0.000514713986438525,
+          "min": -0.01577746995691871,
+          "stdev": 0.01672947839816411
+        },
+        "epoch_bct_gain_vs_step": {
+          "max": 0.01604377070610169,
+          "mean": -0.008423613664588462,
+          "min": -0.03362505081222895,
+          "stdev": 0.024842545820918948
+        },
+        "epoch_parent_gain_vs_fcfs": {
+          "max": 0.017222319797710273,
+          "mean": -0.0006890177192562433,
+          "min": -0.016455392371757107,
+          "stdev": 0.016941007157481085
+        },
+        "epoch_parent_gain_vs_step": {
+          "max": 0.016887228395658063,
+          "mean": -0.007904891337167026,
+          "min": -0.03292746890307495,
+          "stdev": 0.024908148262179616
+        },
+        "epoch_preemptions": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "stdev": 0.0
+        },
+        "epoch_pressure_fraction": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "stdev": 0.0
+        },
+        "fcfs_preemptions": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "stdev": 0.0
+        }
+      },
+      "complete_repeats": 3,
+      "pressure_regime": false,
+      "repeats": [
+        {
+          "epoch_bct_gain_vs_fcfs": -0.0031381718172326495,
+          "epoch_bct_gain_vs_step": 0.01604377070610169,
+          "epoch_parent_gain_vs_fcfs": -0.0028339805837218957,
+          "epoch_parent_gain_vs_step": 0.016887228395658063,
+          "epoch_preemptions": 0,
+          "epoch_pressure_fraction": 0.0,
+          "fcfs_preemptions": 0,
+          "repeat": "repeat_01"
+        },
+        {
+          "epoch_bct_gain_vs_fcfs": -0.01577746995691871,
+          "epoch_bct_gain_vs_step": -0.03362505081222895,
+          "epoch_parent_gain_vs_fcfs": -0.016455392371757107,
+          "epoch_parent_gain_vs_step": -0.03292746890307495,
+          "epoch_preemptions": 0,
+          "epoch_pressure_fraction": 0.0,
+          "fcfs_preemptions": 0,
+          "repeat": "repeat_02"
+        },
+        {
+          "epoch_bct_gain_vs_fcfs": 0.017371499814835784,
+          "epoch_bct_gain_vs_step": -0.007689560887638129,
+          "epoch_parent_gain_vs_fcfs": 0.017222319797710273,
+          "epoch_parent_gain_vs_step": -0.007674433504084192,
+          "epoch_preemptions": 0,
+          "epoch_pressure_fraction": 0.0,
+          "fcfs_preemptions": 0,
+          "repeat": "repeat_03"
+        }
+      ]
+    },
+    "bon_n_32/memory_085": {
+      "aggregate": {
+        "epoch_bct_gain_vs_fcfs": {
+          "max": 0.09610919592723163,
+          "mean": 0.0780738515382921,
+          "min": 0.04785604908215854,
+          "stdev": 0.026332503840923532
+        },
+        "epoch_bct_gain_vs_step": {
+          "max": -0.0338961787101414,
+          "mean": -0.04632559371662575,
+          "min": -0.05604217320019124,
+          "stdev": 0.01131949095229716
+        },
+        "epoch_parent_gain_vs_fcfs": {
+          "max": 0.11332194886365275,
+          "mean": 0.09067113669676392,
+          "min": 0.06077952430763627,
+          "stdev": 0.02700922963451478
+        },
+        "epoch_parent_gain_vs_step": {
+          "max": -0.04789897217292671,
+          "mean": -0.06418009489273824,
+          "min": -0.07863514659918987,
+          "stdev": 0.015449239660895718
+        },
+        "epoch_preemptions": {
+          "max": 3.0,
+          "mean": 3.0,
+          "min": 3.0,
+          "stdev": 0.0
+        },
+        "epoch_pressure_fraction": {
+          "max": 0.46286761065452026,
+          "mean": 0.46286761065452026,
+          "min": 0.46286761065452026,
+          "stdev": 0.0
+        },
+        "fcfs_preemptions": {
+          "max": 712.0,
+          "mean": 712.0,
+          "min": 712.0,
+          "stdev": 0.0
+        }
+      },
+      "complete_repeats": 3,
+      "pressure_regime": true,
+      "repeats": [
+        {
+          "epoch_bct_gain_vs_fcfs": 0.09610919592723163,
+          "epoch_bct_gain_vs_step": -0.04903842923954461,
+          "epoch_parent_gain_vs_fcfs": 0.11332194886365275,
+          "epoch_parent_gain_vs_step": -0.06600616590609815,
+          "epoch_preemptions": 3,
+          "epoch_pressure_fraction": 0.46286761065452026,
+          "fcfs_preemptions": 712,
+          "repeat": "repeat_01"
+        },
+        {
+          "epoch_bct_gain_vs_fcfs": 0.09025630960548614,
+          "epoch_bct_gain_vs_step": -0.0338961787101414,
+          "epoch_parent_gain_vs_fcfs": 0.09791193691900277,
+          "epoch_parent_gain_vs_step": -0.04789897217292671,
+          "epoch_preemptions": 3,
+          "epoch_pressure_fraction": 0.46286761065452026,
+          "fcfs_preemptions": 712,
+          "repeat": "repeat_02"
+        },
+        {
+          "epoch_bct_gain_vs_fcfs": 0.04785604908215854,
+          "epoch_bct_gain_vs_step": -0.05604217320019124,
+          "epoch_parent_gain_vs_fcfs": 0.06077952430763627,
+          "epoch_parent_gain_vs_step": -0.07863514659918987,
+          "epoch_preemptions": 3,
+          "epoch_pressure_fraction": 0.46286761065452026,
+          "fcfs_preemptions": 712,
+          "repeat": "repeat_03"
+        }
+      ]
+    },
+    "bon_n_32/memory_090": {
+      "aggregate": {
+        "epoch_bct_gain_vs_fcfs": {
+          "max": 0.09054062983490235,
+          "mean": 0.08595434002640971,
+          "min": 0.0783052656108502,
+          "stdev": 0.006667947329258695
+        },
+        "epoch_bct_gain_vs_step": {
+          "max": -1.845198642804684e-05,
+          "mean": -0.03967118184932902,
+          "min": -0.0664182194733578,
+          "stdev": 0.035030700102951805
+        },
+        "epoch_parent_gain_vs_fcfs": {
+          "max": 0.14029657181483274,
+          "mean": 0.12926280596887796,
+          "min": 0.11652602156837644,
+          "stdev": 0.011976433897562071
+        },
+        "epoch_parent_gain_vs_step": {
+          "max": -0.0428926068002314,
+          "mean": -0.05560768736740505,
+          "min": -0.0639432141109231,
+          "stdev": 0.011187823104069843
+        },
+        "epoch_preemptions": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "stdev": 0.0
+        },
+        "epoch_pressure_fraction": {
+          "max": 0.3652144697054541,
+          "mean": 0.3652144697054542,
+          "min": 0.3652144697054541,
+          "stdev": 0.0
+        },
+        "fcfs_preemptions": {
+          "max": 561.0,
+          "mean": 561.0,
+          "min": 561.0,
+          "stdev": 0.0
+        }
+      },
+      "complete_repeats": 3,
+      "pressure_regime": true,
+      "repeats": [
+        {
+          "epoch_bct_gain_vs_fcfs": 0.0783052656108502,
+          "epoch_bct_gain_vs_step": -1.845198642804684e-05,
+          "epoch_parent_gain_vs_fcfs": 0.11652602156837644,
+          "epoch_parent_gain_vs_step": -0.0428926068002314,
+          "epoch_preemptions": 0,
+          "epoch_pressure_fraction": 0.3652144697054541,
+          "fcfs_preemptions": 561,
+          "repeat": "repeat_01"
+        },
+        {
+          "epoch_bct_gain_vs_fcfs": 0.0890171246334766,
+          "epoch_bct_gain_vs_step": -0.0664182194733578,
+          "epoch_parent_gain_vs_fcfs": 0.13096582452342473,
+          "epoch_parent_gain_vs_step": -0.0639432141109231,
+          "epoch_preemptions": 0,
+          "epoch_pressure_fraction": 0.3652144697054541,
+          "fcfs_preemptions": 561,
+          "repeat": "repeat_02"
+        },
+        {
+          "epoch_bct_gain_vs_fcfs": 0.09054062983490235,
+          "epoch_bct_gain_vs_step": -0.0525768740882012,
+          "epoch_parent_gain_vs_fcfs": 0.14029657181483274,
+          "epoch_parent_gain_vs_step": -0.05998724119106064,
+          "epoch_preemptions": 0,
+          "epoch_pressure_fraction": 0.3652144697054541,
+          "fcfs_preemptions": 561,
+          "repeat": "repeat_03"
+        }
+      ]
+    },
+    "bon_n_32/memory_095": {
+      "aggregate": {
+        "epoch_bct_gain_vs_fcfs": {
+          "max": 0.05093784596163805,
+          "mean": 0.04928683860566522,
+          "min": 0.04784535011090341,
+          "stdev": 0.0015568578167594832
+        },
+        "epoch_bct_gain_vs_step": {
+          "max": -0.019725564374521824,
+          "mean": -0.022155658011056446,
+          "min": -0.02343559701140668,
+          "stdev": 0.0021055230483279066
+        },
+        "epoch_parent_gain_vs_fcfs": {
+          "max": 0.12672991073869455,
+          "mean": 0.12484378347084225,
+          "min": 0.12199850080191102,
+          "stdev": 0.002507298209235924
+        },
+        "epoch_parent_gain_vs_step": {
+          "max": -0.0013645804397117787,
+          "mean": -0.005308284625313375,
+          "min": -0.008428339329083346,
+          "stdev": 0.0036031890407644566
+        },
+        "epoch_preemptions": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "stdev": 0.0
+        },
+        "epoch_pressure_fraction": {
+          "max": 0.28099224048390053,
+          "mean": 0.28099224048390053,
+          "min": 0.28099224048390053,
+          "stdev": 0.0
+        },
+        "fcfs_preemptions": {
+          "max": 360.0,
+          "mean": 360.0,
+          "min": 360.0,
+          "stdev": 0.0
+        }
+      },
+      "complete_repeats": 3,
+      "pressure_regime": true,
+      "repeats": [
+        {
+          "epoch_bct_gain_vs_fcfs": 0.04784535011090341,
+          "epoch_bct_gain_vs_step": -0.02343559701140668,
+          "epoch_parent_gain_vs_fcfs": 0.12672991073869455,
+          "epoch_parent_gain_vs_step": -0.008428339329083346,
+          "epoch_preemptions": 0,
+          "epoch_pressure_fraction": 0.28099224048390053,
+          "fcfs_preemptions": 360,
+          "repeat": "repeat_01"
+        },
+        {
+          "epoch_bct_gain_vs_fcfs": 0.05093784596163805,
+          "epoch_bct_gain_vs_step": -0.023305812647240843,
+          "epoch_parent_gain_vs_fcfs": 0.1258029388719212,
+          "epoch_parent_gain_vs_step": -0.006131934107145,
+          "epoch_preemptions": 0,
+          "epoch_pressure_fraction": 0.28099224048390053,
+          "fcfs_preemptions": 360,
+          "repeat": "repeat_02"
+        },
+        {
+          "epoch_bct_gain_vs_fcfs": 0.049077319744454215,
+          "epoch_bct_gain_vs_step": -0.019725564374521824,
+          "epoch_parent_gain_vs_fcfs": 0.12199850080191102,
+          "epoch_parent_gain_vs_step": -0.0013645804397117787,
+          "epoch_preemptions": 0,
+          "epoch_pressure_fraction": 0.28099224048390053,
+          "fcfs_preemptions": 360,
+          "repeat": "repeat_03"
+        }
+      ]
+    }
+  },
+  "decision": "proceed_to_open_loop",
+  "gate": {
+    "low_pressure_neutral": true,
+    "mean_pressure_bct_gain_vs_step": -0.03605081119233707,
+    "mean_pressure_parent_gain_vs_step": -0.041698688961818886,
+    "pressure_matches_step": true
+  },
+  "incomplete": {},
+  "method": {
+    "capacity_inputs": [
+      "free_blocks",
+      "blocks_per_crossing",
+      "cache_block_size",
+      "request_block_phase"
+    ],
+    "fixed_utilization_threshold": null,
+    "horizon": "ceil(cache_block_size / 2)"
+  }
+}

@@ -1,0 +1,80 @@
+#!/bin/bash
+#PBS -N tb_epoch_oracle_n32
+#PBS -l select=1:ncpus=4:mem=32gb:ngpus=1
+#PBS -l walltime=20:00:00
+#PBS -j oe
+#PBS -J 0-2
+
+set -euo pipefail
+
+ROOT="${TAILBON_ROOT:-${PBS_O_WORKDIR:-$(pwd)}}"
+REPO_ROOT="${TAILBLEND_ROOT:-$(cd "$ROOT/../.." && pwd)}"
+cd "$ROOT"
+
+export CUDA_VISIBLE_DEVICES=0
+export VLLM_USE_FLASHINFER_SAMPLER="${VLLM_USE_FLASHINFER_SAMPLER:-0}"
+
+PYTHON="${PYTHON:-$REPO_ROOT/.venv-gpu/bin/python}"
+TRACE_ROOT="${TRACE_ROOT:-data/raw_traces/max_tokens_8192/bon32_seed0}"
+OUTPUT_BASE="${OUTPUT_BASE:-results/epoch_oracle_value/max_tokens_8192/bon_n_32/groups_per_dataset_08/max_num_seqs_512/run_01}"
+MAX_NUM_SEQS="${MAX_NUM_SEQS:-512}"
+MAX_GROUPS_PER_DATASET="${MAX_GROUPS_PER_DATASET:-8}"
+GPU_MEMORY_UTILIZATION="${GPU_MEMORY_UTILIZATION:-0.90}"
+
+TASK_ID="${PBS_ARRAY_INDEX:-${PBS_ARRAYID:-0}}"
+REPEAT=$((TASK_ID + 1))
+OUTPUT_ROOT="$OUTPUT_BASE/repeat_$(printf '%02d' "$REPEAT")"
+ORDERS=(
+  "fcfs epoch_reservation epoch_oracle_gross epoch_oracle_net"
+  "epoch_oracle_gross epoch_oracle_net fcfs epoch_reservation"
+  "epoch_oracle_net epoch_reservation epoch_oracle_gross fcfs"
+)
+if (( TASK_ID < 0 || TASK_ID >= ${#ORDERS[@]} )); then
+  echo "array index must be in [0, 2], got $TASK_ID" >&2
+  exit 2
+fi
+read -r -a POLICIES <<< "${ORDERS[$TASK_ID]}"
+
+mkdir -p "$OUTPUT_ROOT/logs"
+for POSITION in "${!POLICIES[@]}"; do
+  POLICY="${POLICIES[$POSITION]}"
+  case "$POLICY" in
+    fcfs) MODE=fcfs ;;
+    epoch_reservation) MODE=epoch_reservation_fcfs ;;
+    epoch_oracle_gross) MODE=epoch_oracle_gross_fcfs ;;
+    epoch_oracle_net) MODE=epoch_oracle_net_fcfs ;;
+    *) echo "unknown policy: $POLICY" >&2; exit 2 ;;
+  esac
+  OUTPUT="$OUTPUT_ROOT/${POLICY}.json"
+  if [[ -f "$OUTPUT" ]]; then
+    echo "refusing to overwrite existing result: $OUTPUT" >&2
+    exit 1
+  fi
+  cat > "$OUTPUT_ROOT/${POLICY}.job.env" <<EOF
+job_id=${PBS_JOBID:-local}
+array_index=$TASK_ID
+position=$POSITION
+repeat=$REPEAT
+policy=$POLICY
+mode=$MODE
+trace_root=$TRACE_ROOT
+max_groups_per_dataset=$MAX_GROUPS_PER_DATASET
+max_num_seqs=$MAX_NUM_SEQS
+gpu_memory_utilization=$GPU_MEMORY_UTILIZATION
+EOF
+
+  args=(
+    "$PYTHON" scripts/06_run_vllm_oracle.py
+    --trace-root "$TRACE_ROOT"
+    --prompt-root data/prompts
+    --output "$OUTPUT"
+    --mode "$MODE"
+    --max-num-seqs "$MAX_NUM_SEQS"
+    --max-groups-per-dataset "$MAX_GROUPS_PER_DATASET"
+    --gpu-memory-utilization "$GPU_MEMORY_UTILIZATION"
+    --enable-prefix-caching
+    --enforce-eager
+  )
+  echo "policy=$POLICY repeat=$REPEAT position=$POSITION"
+  "${args[@]}" > >(tee -a "$OUTPUT_ROOT/logs/${POLICY}.log") 2>&1
+done

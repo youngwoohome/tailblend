@@ -1,0 +1,59 @@
+#!/bin/bash
+#PBS -N tb_grid_mode
+#PBS -l select=1:ncpus=4:mem=16gb:ngpus=1
+#PBS -l walltime=36:00:00
+#PBS -j oe
+#PBS -o /rds/general/user/yj2425/home/tailblend/benchmark_outputs/tail_blend_grid_sweep_array_by_mode_job.log
+#PBS -J 0-7
+
+set -euo pipefail
+
+cd /rds/general/user/yj2425/home/tailblend
+
+TASK_ID="${PBS_ARRAY_INDEX:-${PBS_ARRAYID:-0}}"
+
+COMBOS=(
+  "4 0.50 4096 tail_blend"
+  "4 0.50 4096 irp_eager"
+  "8 0.50 4096 tail_blend"
+  "8 0.50 4096 irp_eager"
+  "16 0.50 4096 tail_blend"
+  "16 0.50 4096 irp_eager"
+  "32 0.50 4096 tail_blend"
+  "32 0.50 4096 irp_eager"
+)
+
+if (( TASK_ID < 0 || TASK_ID >= ${#COMBOS[@]} )); then
+  echo "invalid TASK_ID=$TASK_ID" >&2
+  exit 1
+fi
+
+read -r BON GPU_UTIL OUTPUT_LEN_VALUE MODE_VALUE <<< "${COMBOS[$TASK_ID]}"
+
+export OUTPUT_ROOT="${OUTPUT_ROOT:-benchmark_outputs/tail_blend_zero_output_debt_grid_split_modes}"
+JOB_LOG="${OUTPUT_ROOT}/logs/array_bon${BON}_util${GPU_UTIL}_out${OUTPUT_LEN_VALUE}_${MODE_VALUE}.log"
+mkdir -p "$(dirname "$JOB_LOG")"
+exec > >(tee -a "$JOB_LOG") 2>&1
+
+export BON_VALUES_STR="${BON_VALUES_STR:-$BON}"
+export REQUEST_RATES_STR="${REQUEST_RATES_STR:-0.5 1.0 2.0}"
+export GPU_MEMORY_UTILIZATIONS_STR="${GPU_MEMORY_UTILIZATIONS_STR:-$GPU_UTIL}"
+export OUTPUT_LENS_STR="${OUTPUT_LENS_STR:-$OUTPUT_LEN_VALUE}"
+export SEEDS_STR="${SEEDS_STR:-0 1 2}"
+export DATASETS_STR="${DATASETS_STR:-gsm8k mbpp longbench_qasper chat_ultrachat}"
+export MODES_STR="${MODES_STR:-$MODE_VALUE}"
+export SUMMARY_CSV="${SUMMARY_CSV:-${OUTPUT_ROOT}/summaries/sweep_summary_bon${BON}_util${GPU_UTIL}_out${OUTPUT_LEN_VALUE}_${MODE_VALUE}.csv}"
+export TAIL_BLEND_ADMISSION_MODE="${TAIL_BLEND_ADMISSION_MODE:-ttft_fair_guarded}"
+export TAIL_BLEND_PREEMPTION_MODE="${TAIL_BLEND_PREEMPTION_MODE:-full}"
+export SKIP_EXISTING="${SKIP_EXISTING:-1}"
+
+echo "== array task =="
+echo "TASK_ID=$TASK_ID"
+echo "BON=$BON"
+echo "GPU_UTIL=$GPU_UTIL"
+echo "OUTPUT_LEN_VALUE=$OUTPUT_LEN_VALUE"
+echo "MODE_VALUE=$MODE_VALUE"
+echo "OUTPUT_ROOT=$OUTPUT_ROOT"
+echo "SUMMARY_CSV=$SUMMARY_CSV"
+
+bash benchmarks/run_tail_blend_grid_sweep_common.sh

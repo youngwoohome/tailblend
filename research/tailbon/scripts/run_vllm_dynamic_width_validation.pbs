@@ -1,0 +1,129 @@
+#!/bin/bash
+#PBS -N tb_dw_validate
+#PBS -l select=1:ncpus=4:mem=32gb:ngpus=1
+#PBS -l walltime=16:00:00
+#PBS -j oe
+#PBS -J 0-8
+
+set -euo pipefail
+
+ROOT="${TAILBON_ROOT:-${PBS_O_WORKDIR:-$(pwd)}}"
+REPO_ROOT="${TAILBLEND_ROOT:-$(cd "$ROOT/../.." && pwd)}"
+cd "$ROOT"
+
+export CUDA_VISIBLE_DEVICES=0
+export VLLM_USE_FLASHINFER_SAMPLER="${VLLM_USE_FLASHINFER_SAMPLER:-0}"
+
+PYTHON="${PYTHON:-$REPO_ROOT/.venv-gpu/bin/python}"
+TRACE_BASE="${TRACE_BASE:-data/raw_traces/max_tokens_8192}"
+OUTPUT_BASE="${OUTPUT_BASE:-results/dynamic_width_validation/max_tokens_8192/groups_per_dataset_08/max_num_seqs_512/run_01}"
+MAX_NUM_SEQS="${MAX_NUM_SEQS:-512}"
+MAX_GROUPS_PER_DATASET="${MAX_GROUPS_PER_DATASET:-8}"
+GPU_MEMORY_UTILIZATION="${GPU_MEMORY_UTILIZATION:-0.90}"
+PREFIX_CACHING="${PREFIX_CACHING:-1}"
+ENFORCE_EAGER="${ENFORCE_EAGER:-1}"
+
+TASK_ID="${PBS_ARRAY_INDEX:-${PBS_ARRAYID:-0}}"
+if (( TASK_ID < 0 || TASK_ID > 8 )); then
+  echo "array index must be in [0, 8], got $TASK_ID" >&2
+  exit 2
+fi
+
+N_VALUES=(8 16 32)
+BON_N="${N_VALUES[$((TASK_ID / 3))]}"
+REPEAT=$((TASK_ID % 3 + 1))
+TRACE_ROOT="$TRACE_BASE/bon${BON_N}_seed0"
+OUTPUT_ROOT="$OUTPUT_BASE/bon_n_$(printf '%02d' "$BON_N")/repeat_$(printf '%02d' "$REPEAT")"
+
+shopt -s nullglob
+trace_files=("$TRACE_ROOT"/*_seed0_bon"$BON_N".json)
+if [[ ${#trace_files[@]} -ne 4 ]]; then
+  echo "expected four BoN=$BON_N traces under $TRACE_ROOT, found ${#trace_files[@]}" >&2
+  exit 1
+fi
+
+# Rotate execution order across repeats to reduce order and thermal bias.
+ORDERS=(
+  "fcfs step_090 quadratic_075_085"
+  "step_090 quadratic_075_085 fcfs"
+  "quadratic_075_085 fcfs step_090"
+)
+read -r -a POLICIES <<< "${ORDERS[$((REPEAT - 1))]}"
+
+mkdir -p "$OUTPUT_ROOT/logs"
+for POSITION in "${!POLICIES[@]}"; do
+  POLICY="${POLICIES[$POSITION]}"
+  case "$POLICY" in
+    fcfs)
+      MODE=fcfs
+      HIGH=0.90
+      CRITICAL=1.00
+      CURVE=step
+      ;;
+    step_090)
+      MODE=adaptive_width_fcfs
+      HIGH=0.90
+      CRITICAL=1.00
+      CURVE=step
+      ;;
+    quadratic_075_085)
+      MODE=adaptive_width_fcfs
+      HIGH=0.75
+      CRITICAL=0.85
+      CURVE=quadratic
+      ;;
+    *)
+      echo "unknown policy: $POLICY" >&2
+      exit 2
+      ;;
+  esac
+
+  OUTPUT="$OUTPUT_ROOT/${POLICY}.json"
+  if [[ -f "$OUTPUT" ]]; then
+    echo "refusing to overwrite existing result: $OUTPUT" >&2
+    exit 1
+  fi
+
+  cat > "$OUTPUT_ROOT/${POLICY}.job.env" <<EOF
+job_id=${PBS_JOBID:-local}
+array_index=$TASK_ID
+position=$POSITION
+policy=$POLICY
+mode=$MODE
+bon_n=$BON_N
+repeat=$REPEAT
+trace_root=$TRACE_ROOT
+max_groups_per_dataset=$MAX_GROUPS_PER_DATASET
+max_num_seqs=$MAX_NUM_SEQS
+gpu_memory_utilization=$GPU_MEMORY_UTILIZATION
+kv_high_watermark=$HIGH
+kv_critical_watermark=$CRITICAL
+width_curve=$CURVE
+prefix_caching=$PREFIX_CACHING
+enforce_eager=$ENFORCE_EAGER
+EOF
+
+  args=(
+    "$PYTHON" scripts/06_run_vllm_oracle.py
+    --trace-root "$TRACE_ROOT"
+    --prompt-root data/prompts
+    --output "$OUTPUT"
+    --mode "$MODE"
+    --max-num-seqs "$MAX_NUM_SEQS"
+    --max-groups-per-dataset "$MAX_GROUPS_PER_DATASET"
+    --gpu-memory-utilization "$GPU_MEMORY_UTILIZATION"
+    --kv-high-watermark "$HIGH"
+    --kv-critical-watermark "$CRITICAL"
+    --width-curve "$CURVE"
+  )
+  if [[ "$PREFIX_CACHING" == "1" ]]; then
+    args+=(--enable-prefix-caching)
+  fi
+  if [[ "$ENFORCE_EAGER" == "1" ]]; then
+    args+=(--enforce-eager)
+  fi
+
+  echo "policy=$POLICY bon_n=$BON_N repeat=$REPEAT position=$POSITION"
+  echo "output=$OUTPUT host=$(hostname) date=$(date -Is)"
+  "${args[@]}" > >(tee -a "$OUTPUT_ROOT/logs/${POLICY}.log") 2>&1
+done

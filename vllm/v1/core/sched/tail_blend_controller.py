@@ -11,21 +11,36 @@ siblings.
 """
 
 import time
-from collections import defaultdict
+from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from math import ceil
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
+from vllm.v1.core.sched.hybrid_memory_controller import (
+    HybridAdmissionStats,
+    HybridMemoryAdmissionController,
+    HybridMemoryPolicy,
+    PredictedGroupRelease,
+)
+from vllm.v1.core.sched.oracle_mpc_controller import OracleMPCController
+from vllm.v1.core.sched.regime_tail_admission import (
+    RegimeTailAdmissionController,
+    RegimeTailAdmissionStats,
+)
+from vllm.v1.core.sched.sibling_release_predictor import SiblingReleaseEstimator
 from vllm.v1.engine import FinishReason
 from vllm.v1.request import Request
 
 if TYPE_CHECKING:
+    from vllm.v1.core.sched.request_queue import RequestQueue
     from vllm.v1.core.sched.scheduler import Scheduler
 
 
 @dataclass
 class _TailBlendGroupState:
     finished_lengths: list[int] = field(default_factory=list)
+    natural_finished_lengths: list[int] = field(default_factory=list)
+    capped_finished_count: int = 0
     last_progress_time_s: float = 0.0
 
 
@@ -86,6 +101,24 @@ class TailBlendController:
         )
         self._adaptive_choice_counts: dict[str, int] = defaultdict(int)
         self._last_adaptive_pressure_state: _AdaptivePressureState | None = None
+        self._last_active_target = 0
+        self._last_admitted_decode_width = 0
+        self._last_pressure_active = False
+        self._recent_burst_demand_blocks: deque[int] = deque(maxlen=128)
+        self._headroom_width_scale = 1.0
+        self._last_seen_preemptions = 0
+        self._last_seen_preempted_output_tokens = 0
+        self.sibling_release_estimator = SiblingReleaseEstimator(
+            scheduler.cache_config.block_size
+        )
+        self._release_live_request_ids_by_group: dict[str, set[str]] = {}
+        self.hybrid_memory_controller = HybridMemoryAdmissionController(
+            scheduler,
+            sibling_survival_key=self._boundary_sibling_survival_key,
+            sibling_release_forecast=self._release_forecast_for_group,
+        )
+        self.regime_tail_admission = RegimeTailAdmissionController(scheduler)
+        self.oracle_mpc = OracleMPCController(scheduler)
 
     @property
     def adaptive_choice_counts(self) -> dict[str, int]:
@@ -100,12 +133,62 @@ class TailBlendController:
             FinishReason.REPETITION,
         ):
             return
+        finish_reason = request.get_finished_reason()
         state = self._groups[request.external_req_id]
         state.finished_lengths.append(request.num_output_tokens)
+        if finish_reason == FinishReason.LENGTH:
+            state.capped_finished_count += 1
+        else:
+            state.natural_finished_lengths.append(request.num_output_tokens)
         state.last_progress_time_s = max(
             state.last_progress_time_s,
             request.taper_last_token_time,
             time.time(),
+        )
+
+    def _release_forecast_for_group(
+        self,
+        group_id: str,
+        group_requests: list[Request],
+        horizon: int,
+    ) -> PredictedGroupRelease | None:
+        estimator = self.sibling_release_estimator
+        state = self._groups.get(group_id)
+        if (
+            state is None
+            or state.capped_finished_count > 0
+            or not state.natural_finished_lengths
+            or not group_requests
+        ):
+            return None
+
+        live_request_ids = self._release_live_request_ids_by_group.get(group_id, set())
+        if live_request_ids != {request.request_id for request in group_requests}:
+            return None
+        output_lengths = [request.num_output_tokens for request in group_requests]
+        if max(output_lengths) - min(output_lengths) > 1:
+            return None
+
+        if len(state.natural_finished_lengths) != estimator.observed_count:
+            return None
+        total_siblings = len(state.finished_lengths) + len(group_requests)
+        prompt_tokens = group_requests[0].num_prompt_tokens
+        current_output = min(output_lengths)
+        prediction = estimator.predict(
+            state.natural_finished_lengths,
+            total_siblings=total_siblings,
+            prompt_tokens=prompt_tokens,
+            current_output_tokens=current_output,
+        )
+        if prediction is None:
+            return None
+        safe_completions = prediction.safe_completions
+        deadline_step = prediction.boundary_output_tokens - current_output
+        if safe_completions <= 0 or not 2 <= deadline_step <= horizon:
+            return None
+        return PredictedGroupRelease(
+            deadline_step=deadline_step,
+            safe_completions=safe_completions,
         )
 
     def should_defer_waiting_request(self, request: Request) -> bool:
@@ -152,15 +235,681 @@ class TailBlendController:
         best_group_id = self._best_expandable_group_id()
         return best_group_id is not None and group_id != best_group_id
 
-    def plan_admitted_running_req_ids(self, token_budget: int) -> set[str] | None:
-        """TailBlend TTFT guards do not regulate running decode width.
+    def select_waiting_request(self, request_queue: "RequestQueue") -> Request:
+        return self.regime_tail_admission.select_request(request_queue)
 
-        Earlier TTFT-guard variants also selected a subset of already-running
-        branches for decode. Long-prompt runs showed that this can preserve TTFT
-        while destroying TPOT, so admission guardrails now only affect waiting
-        requests and leave running decode scheduling on the stock eager path.
+    def remove_selected_waiting_request(
+        self, request_queue: "RequestQueue", request: Request
+    ) -> Request:
+        return self.regime_tail_admission.remove_selected_request(
+            request_queue, request
+        )
+
+    def observe_waiting_admission(self, request: Request) -> None:
+        self.regime_tail_admission.observe_admitted(request)
+
+    @property
+    def regime_tail_admission_stats(self) -> RegimeTailAdmissionStats:
+        return self.regime_tail_admission.stats
+
+    def plan_admitted_running_req_ids(self, token_budget: int) -> set[str] | None:
+        """Select a KV-aware, parent-local decode subset when explicitly enabled.
+
+        Requests outside the decode subset remain resident, retaining their KV
+        state. Prefill and non-decode work is always admitted. With an active
+        target of zero this method preserves the stock eager path.
         """
-        return None
+        scheduler = self.scheduler
+        configured_target = scheduler.tail_blend_active_target
+        auto_active_set = scheduler.tail_blend_auto_active_set
+        if not auto_active_set and configured_target <= 0:
+            self._last_active_target = 0
+            self._last_admitted_decode_width = 0
+            self._last_pressure_active = False
+            return None
+
+        always_admitted = {
+            request.request_id
+            for request in scheduler.running
+            if not scheduler._is_taper_plus_decode_candidate(request)
+        }
+        candidates = [
+            request
+            for request in scheduler.running
+            if scheduler._is_taper_plus_decode_candidate(request)
+        ]
+        if not candidates:
+            self._last_active_target = 0
+            self._last_admitted_decode_width = 0
+            self._last_pressure_active = False
+            self.hybrid_memory_controller.last_stats = HybridAdmissionStats()
+            return always_admitted
+
+        selection = scheduler.tail_blend_active_selection
+        if selection in HybridMemoryAdmissionController.POLICIES:
+            if selection == "release_aware_epoch":
+                live_by_group: dict[str, set[str]] = defaultdict(set)
+                for request in scheduler.requests.values():
+                    if (
+                        request.external_req_id is not None
+                        and not request.is_finished()
+                    ):
+                        live_by_group[request.external_req_id].add(request.request_id)
+                self._release_live_request_ids_by_group = dict(live_by_group)
+            try:
+                hybrid_decision = self.hybrid_memory_controller.plan(
+                    cast(HybridMemoryPolicy, selection),
+                    candidates,
+                    always_admitted,
+                    token_budget,
+                )
+            finally:
+                self._release_live_request_ids_by_group = {}
+            stats = hybrid_decision.stats
+            if hybrid_decision.admitted_request_ids is None:
+                self._last_active_target = 0
+                self._last_admitted_decode_width = 0
+                self._last_pressure_active = False
+            else:
+                self._last_active_target = stats.selected_requests
+                self._last_admitted_decode_width = stats.selected_requests
+                self._last_pressure_active = stats.deferred_requests > 0
+            return hybrid_decision.admitted_request_ids
+
+        if selection == "slack_headroom":
+            admitted_request_ids = self._select_slack_headroom_admission(
+                candidates,
+                token_budget,
+            )
+            if admitted_request_ids is None:
+                self._last_active_target = 0
+                self._last_admitted_decode_width = 0
+                self._last_pressure_active = False
+                return None
+            admitted_count = len(admitted_request_ids)
+            self._last_active_target = admitted_count
+            self._last_admitted_decode_width = admitted_count
+            self._last_pressure_active = admitted_count < len(candidates)
+            return always_admitted | admitted_request_ids
+
+        if selection in ("oracle_mpc", "oracle_event_mpc"):
+            kv_usage = scheduler.kv_cache_manager.usage
+            if kv_usage <= scheduler.tail_blend_kv_high_watermark:
+                if selection == "oracle_event_mpc":
+                    self.oracle_mpc.reset_event_cache()
+                self._last_active_target = 0
+                self._last_admitted_decode_width = 0
+                self._last_pressure_active = False
+                return None
+            if selection == "oracle_event_mpc":
+                baseline_width = min(
+                    len(candidates),
+                    token_budget,
+                    self._auto_active_target(candidates, kv_usage),
+                )
+                oracle_decision = self.oracle_mpc.plan_event(
+                    candidates,
+                    token_budget,
+                    baseline_width,
+                    scheduler.tail_blend_mpc_uncertainty_multiplier,
+                )
+            else:
+                oracle_decision = self.oracle_mpc.plan(candidates, token_budget)
+            self._adaptive_choice_counts[oracle_decision.action] += 1
+            self._last_active_target = oracle_decision.width
+            self._last_admitted_decode_width = oracle_decision.width
+            self._last_pressure_active = oracle_decision.width < len(candidates)
+            return always_admitted | oracle_decision.admitted_request_ids
+
+        kv_usage = scheduler.kv_cache_manager.usage
+        if auto_active_set:
+            target = self._auto_active_target(candidates, kv_usage)
+            if target >= len(candidates):
+                self._last_active_target = 0
+                self._last_admitted_decode_width = 0
+                self._last_pressure_active = False
+                return None
+            self._last_pressure_active = True
+        else:
+            target = self._memory_aware_active_target(configured_target, kv_usage)
+            self._last_pressure_active = True
+        target = min(target, token_budget, len(candidates))
+        self._last_active_target = target
+        if len(candidates) <= target:
+            self._last_admitted_decode_width = len(candidates)
+            return always_admitted | {request.request_id for request in candidates}
+
+        if selection == "fcfs":
+            selected = candidates[:target]
+            self._last_admitted_decode_width = len(selected)
+            return always_admitted | {request.request_id for request in selected}
+        if selection == "oracle_total_length":
+            selected = sorted(
+                candidates,
+                key=lambda request: (
+                    -request.max_tokens,
+                    request.arrival_time,
+                    request.request_id,
+                ),
+            )[:target]
+            self._last_admitted_decode_width = len(selected)
+            return always_admitted | {request.request_id for request in selected}
+        if selection in (
+            "oracle_remaining_lpt",
+            "oracle_remaining_spt",
+            "oracle_release_efficiency",
+            "boundary_safe_rank",
+        ):
+            selected = self._select_fixed_width_ranking(
+                candidates,
+                target,
+                selection,
+            )
+            self._adaptive_choice_counts[selection] += 1
+            self._last_admitted_decode_width = len(selected)
+            return always_admitted | {request.request_id for request in selected}
+        if selection == "cost_aware_oracle":
+            selected = self._select_cost_aware_oracle(candidates, target)
+            self._last_admitted_decode_width = len(selected)
+            return always_admitted | {request.request_id for request in selected}
+
+        profiled_selected: list[Request] = []
+        selected_ids: set[str] = set()
+        warmup_tokens = scheduler.tail_blend_warmup_tokens
+        if warmup_tokens > 0 and scheduler.tail_blend_probe_fraction > 0.0:
+            unprofiled = [
+                request
+                for request in candidates
+                if request.num_output_tokens < warmup_tokens
+            ]
+            probe_slots = min(
+                len(unprofiled),
+                max(1, ceil(target * scheduler.tail_blend_probe_fraction)),
+            )
+            unprofiled.sort(
+                key=lambda request: (
+                    request.num_output_tokens,
+                    request.arrival_time,
+                    request.request_id,
+                )
+            )
+            self._extend_unique(
+                profiled_selected, selected_ids, unprofiled[:probe_slots]
+            )
+
+        selected_groups = {
+            scheduler._taper_plus_group_id(request) for request in profiled_selected
+        }
+        group_order: dict[str, tuple[float, str]] = {}
+        for request in candidates:
+            group_id = scheduler._taper_plus_group_id(request)
+            key = (request.arrival_time, request.request_id)
+            group_order[group_id] = min(group_order.get(group_id, key), key)
+
+        fillers = sorted(
+            candidates,
+            key=lambda request: self._active_filler_key(
+                request,
+                selected_groups,
+                group_order,
+            ),
+        )
+        self._extend_unique(
+            profiled_selected,
+            selected_ids,
+            fillers,
+            limit=target,
+        )
+        self._last_admitted_decode_width = len(profiled_selected)
+        return always_admitted | selected_ids
+
+    def _select_fixed_width_ranking(
+        self,
+        candidates: list[Request],
+        target: int,
+        selection: str,
+    ) -> list[Request]:
+        """Rank only; the Step controller remains solely responsible for width."""
+
+        def remaining(request: Request) -> int:
+            return max(1, request.max_tokens - request.num_output_tokens)
+
+        if selection == "oracle_remaining_lpt":
+            return sorted(
+                candidates,
+                key=lambda request: (
+                    -remaining(request),
+                    request.arrival_time,
+                    request.request_id,
+                ),
+            )[:target]
+        if selection == "oracle_remaining_spt":
+            return sorted(
+                candidates,
+                key=lambda request: (
+                    remaining(request),
+                    request.arrival_time,
+                    request.request_id,
+                ),
+            )[:target]
+        if selection == "oracle_release_efficiency":
+            return sorted(
+                candidates,
+                key=lambda request: (
+                    remaining(request)
+                    / float(max(1, self._releasable_block_count(request))),
+                    remaining(request),
+                    request.arrival_time,
+                    request.request_id,
+                ),
+            )[:target]
+        return sorted(
+            candidates,
+            key=lambda request: (
+                self.scheduler._crosses_hybrid_cache_boundary(request),
+                request.arrival_time,
+                request.request_id,
+            ),
+        )[:target]
+
+    def _select_cost_aware_oracle(
+        self,
+        candidates: list[Request],
+        target: int,
+    ) -> list[Request]:
+        """Blend FCFS with an oracle cache-release quota under pressure.
+
+        Replay assigns each child its true bounded output length through
+        ``max_tokens``. Production predictors must replace that oracle signal;
+        this method only measures whether such a signal has scheduling value.
+        It never hard-rejects a cache crossing and therefore permits cheap
+        stock preemption when that is less costly than prolonged deferral.
+        """
+        quota = self.scheduler.tail_blend_release_quota
+        release_slots = min(target, ceil(target * quota))
+        release_ranked = sorted(candidates, key=self._oracle_release_value_key)
+        selected = release_ranked[:release_slots]
+        selected_ids = {request.request_id for request in selected}
+        self._extend_unique(
+            selected,
+            selected_ids,
+            candidates,
+            limit=target,
+        )
+        return selected
+
+    def _oracle_release_value_key(
+        self,
+        request: Request,
+    ) -> tuple[bool, float, bool, int, float, str]:
+        remaining = max(1, request.max_tokens - request.num_output_tokens)
+        horizon = self.scheduler.cache_config.block_size
+        releasable = self._releasable_block_count(request)
+        release_cost = remaining / float(max(1, releasable))
+        crosses_boundary = self.scheduler._crosses_hybrid_cache_boundary(request)
+        return (
+            remaining > horizon,
+            release_cost,
+            crosses_boundary,
+            remaining,
+            request.arrival_time,
+            request.request_id,
+        )
+
+    def _releasable_block_count(self, request: Request) -> int:
+        """Count resident blocks uniquely owned by one request."""
+        try:
+            blocks = self.scheduler.kv_cache_manager.get_blocks(request.request_id)
+            return sum(
+                block.ref_cnt == 1 and not block.is_null
+                for group_blocks in blocks.blocks
+                for block in group_blocks
+            )
+        except Exception:
+            return self._allocated_block_count(request)
+
+    @property
+    def last_active_target(self) -> int:
+        return self._last_active_target
+
+    @property
+    def last_admitted_decode_width(self) -> int:
+        return self._last_admitted_decode_width
+
+    @property
+    def last_pressure_active(self) -> bool:
+        return self._last_pressure_active
+
+    @property
+    def last_boundary_admission_stats(self) -> HybridAdmissionStats:
+        return self.hybrid_memory_controller.last_stats
+
+    def _auto_active_target(
+        self,
+        candidates: list[Request],
+        kv_usage: float,
+    ) -> int:
+        """Scale decode width only after the resident KV set becomes risky.
+
+        The high watermark is the no-intervention boundary. Width decreases to
+        half of the runnable set at the critical watermark, then to one live
+        parent as the cache approaches full. The configured curve controls the
+        reduction shape within each segment.
+        """
+        scheduler = self.scheduler
+        if scheduler.tail_blend_width_trigger == "burst":
+            return self._burst_constrained_active_target(candidates)
+        if scheduler.tail_blend_width_trigger == "headroom":
+            return self._headroom_feedback_active_target(candidates)
+
+        high = scheduler.tail_blend_kv_high_watermark
+        critical = scheduler.tail_blend_kv_critical_watermark
+        candidate_count = len(candidates)
+        if kv_usage <= high or critical <= high:
+            return candidate_count
+
+        group_sizes: dict[str, int] = defaultdict(int)
+        for request in candidates:
+            group_sizes[scheduler._taper_plus_group_id(request)] += 1
+        minimum = max(group_sizes.values(), default=1)
+
+        if kv_usage <= critical:
+            pressure = (kv_usage - high) / (critical - high)
+            throttle = 0.5 * self._width_curve_pressure(pressure)
+        elif critical < 1.0:
+            emergency = min(1.0, (kv_usage - critical) / (1.0 - critical))
+            throttle = 0.5 + 0.5 * self._width_curve_pressure(emergency)
+        else:
+            throttle = 0.5
+        fraction = 1.0 - throttle
+        return max(minimum, ceil(candidate_count * fraction))
+
+    def _headroom_feedback_active_target(
+        self,
+        candidates: list[Request],
+    ) -> int:
+        """Closed-loop width control from cache headroom and recompute debt.
+
+        This keeps the selection order unchanged. It only chooses the number of
+        decode candidates to admit. The controller estimates near-horizon cache
+        allocation demand from requests close to a cache block boundary, keeps a
+        rolling high-quantile reserve, and multiplicatively backs off after
+        expensive preemptions. Unlike the utilization trigger, the intervention
+        point is derived from current free blocks and recent burst demand rather
+        than a fixed KV utilization threshold.
+        """
+        scheduler = self.scheduler
+        candidate_count = len(candidates)
+        if not scheduler.need_mamba_block_aligned_split:
+            return candidate_count
+
+        group_sizes: dict[str, int] = defaultdict(int)
+        for request in candidates:
+            group_sizes[scheduler._taper_plus_group_id(request)] += 1
+        minimum = max(group_sizes.values(), default=1)
+
+        horizon = scheduler.tail_blend_burst_horizon_tokens
+        block_size = scheduler.cache_config.block_size
+        blocks_per_crossing = scheduler.kv_cache_manager.num_kv_cache_groups
+        crossing_flags: list[bool] = []
+        for request in candidates:
+            computed = request.num_computed_tokens
+            distance = (
+                1 if computed <= 0 else block_size - ((computed - 1) % block_size)
+            )
+            crossing_flags.append(distance <= horizon)
+
+        imminent_crossings = sum(crossing_flags)
+        current_demand = imminent_crossings * blocks_per_crossing
+        self._recent_burst_demand_blocks.append(current_demand)
+
+        parent_safety_blocks = minimum * blocks_per_crossing
+        burst_reserve = max(
+            self._quantile_int(self._recent_burst_demand_blocks, 0.99),
+            parent_safety_blocks,
+        )
+        safety_blocks = max(blocks_per_crossing, parent_safety_blocks // 4)
+        required_headroom = burst_reserve + safety_blocks
+        free_blocks = scheduler.kv_cache_manager.get_remaining_free_blocks()
+
+        current_preemptions = scheduler.num_cumulative_preemptions
+        current_preempted_tokens = scheduler.num_cumulative_preempted_output_tokens
+        delta_preemptions = current_preemptions - self._last_seen_preemptions
+        delta_preempted_tokens = (
+            current_preempted_tokens - self._last_seen_preempted_output_tokens
+        )
+        self._last_seen_preemptions = current_preemptions
+        self._last_seen_preempted_output_tokens = current_preempted_tokens
+
+        if delta_preemptions > 0:
+            penalty = 0.70 if delta_preempted_tokens >= 1024 else 0.85
+            self._headroom_width_scale = max(0.45, self._headroom_width_scale * penalty)
+        elif free_blocks > 2 * required_headroom:
+            self._headroom_width_scale = min(1.0, self._headroom_width_scale + 0.03)
+        elif free_blocks > required_headroom:
+            self._headroom_width_scale = min(1.0, self._headroom_width_scale + 0.01)
+
+        if free_blocks > required_headroom and self._headroom_width_scale >= 0.999:
+            return candidate_count
+
+        allocation_budget = max(0, free_blocks - safety_blocks)
+        target_by_budget = 0
+        prefix_demand = 0
+        for crosses_boundary in crossing_flags:
+            if crosses_boundary:
+                prefix_demand += blocks_per_crossing
+            if prefix_demand > allocation_budget:
+                break
+            target_by_budget += 1
+        if target_by_budget == 0:
+            target_by_budget = minimum
+
+        target_by_feedback = ceil(candidate_count * self._headroom_width_scale)
+        return max(minimum, min(candidate_count, target_by_budget, target_by_feedback))
+
+    def _burst_constrained_active_target(
+        self,
+        candidates: list[Request],
+    ) -> int:
+        """Fit near-horizon allocation demand into current cache headroom.
+
+        This is a short-horizon safety controller rather than an output-length
+        predictor. It only counts requests that would cross a cache boundary if
+        continuously decoded over the control horizon. Width stays unrestricted
+        when that gross demand fits and scales in proportion to available blocks
+        otherwise. Future completion releases are deliberately not assumed.
+        """
+        scheduler = self.scheduler
+        if not scheduler.need_mamba_block_aligned_split:
+            return len(candidates)
+
+        horizon = scheduler.tail_blend_burst_horizon_tokens
+        block_size = scheduler.cache_config.block_size
+        blocks_per_crossing = scheduler.kv_cache_manager.num_kv_cache_groups
+        imminent_crossings = 0
+        for request in candidates:
+            computed = request.num_computed_tokens
+            distance = (
+                1 if computed <= 0 else block_size - ((computed - 1) % block_size)
+            )
+            if distance <= horizon:
+                imminent_crossings += 1
+
+        demand_blocks = imminent_crossings * blocks_per_crossing
+        available_blocks = scheduler.kv_cache_manager.get_remaining_free_blocks()
+        if demand_blocks <= available_blocks or demand_blocks == 0:
+            return len(candidates)
+
+        group_sizes: dict[str, int] = defaultdict(int)
+        for request in candidates:
+            group_sizes[scheduler._taper_plus_group_id(request)] += 1
+        minimum = max(group_sizes.values(), default=1)
+        feasible_fraction = available_blocks / float(demand_blocks)
+        return max(minimum, int(len(candidates) * feasible_fraction))
+
+    def _select_slack_headroom_admission(
+        self,
+        candidates: list[Request],
+        token_budget: int,
+    ) -> set[str] | None:
+        """Admit every decode candidate whose forecasted allocation fits slack.
+
+        Unlike width throttling, this does not choose a fixed target width. It
+        scans candidates in FCFS order, admits zero-cost candidates freely, and
+        admits boundary-crossing candidates only while their predicted block
+        demand fits the current headroom budget. This makes the decode width a
+        consequence of memory slack instead of a manually chosen batch size.
+        """
+        scheduler = self.scheduler
+        if not scheduler.need_mamba_block_aligned_split:
+            self.hybrid_memory_controller.last_stats = HybridAdmissionStats()
+            return None
+
+        horizon = scheduler.tail_blend_burst_horizon_tokens
+        block_size = scheduler.cache_config.block_size
+        blocks_per_crossing = scheduler.kv_cache_manager.num_kv_cache_groups
+        candidate_infos: list[tuple[Request, bool]] = []
+        candidate_crossings = 0
+        for request in candidates:
+            computed = request.num_computed_tokens
+            distance = (
+                1 if computed <= 0 else block_size - ((computed - 1) % block_size)
+            )
+            crosses = distance <= horizon
+            candidate_infos.append((request, crosses))
+            if crosses:
+                candidate_crossings += 1
+
+        predicted_demand = candidate_crossings * blocks_per_crossing
+        self._recent_burst_demand_blocks.append(predicted_demand)
+        free_blocks = scheduler.kv_cache_manager.get_remaining_free_blocks()
+        burst_reserve = self._quantile_int(self._recent_burst_demand_blocks, 0.99)
+        safety_blocks = max(blocks_per_crossing, burst_reserve // 4)
+        allocation_budget = max(0, free_blocks - safety_blocks)
+
+        selected: list[Request] = []
+        admitted_crossings = 0
+        spent_blocks = 0
+        for request, crosses in candidate_infos:
+            if len(selected) >= token_budget:
+                break
+            request_cost = blocks_per_crossing if crosses else 0
+            if request_cost and spent_blocks + request_cost > allocation_budget:
+                continue
+            selected.append(request)
+            if request_cost:
+                spent_blocks += request_cost
+                admitted_crossings += 1
+
+        forced_progress = False
+        if not selected and candidates and token_budget > 0:
+            selected = [candidates[0]]
+            forced_progress = True
+            if candidate_infos[0][1]:
+                admitted_crossings = 1
+
+        if len(selected) >= min(len(candidates), token_budget):
+            self.hybrid_memory_controller.last_stats = HybridAdmissionStats(
+                candidate_crossings=candidate_crossings,
+                admitted_crossings=admitted_crossings,
+                deferred_crossings=0,
+                nonboundary_candidates=len(candidates) - candidate_crossings,
+                predicted_demand_blocks=predicted_demand,
+                available_blocks=allocation_budget,
+                blocks_per_crossing=blocks_per_crossing,
+                forced_progress=forced_progress,
+                horizon_tokens=horizon,
+                selected_requests=len(selected),
+                deferred_requests=0,
+                predicted_peak_blocks=spent_blocks,
+            )
+            return None
+
+        selected_ids = {request.request_id for request in selected}
+        deferred_crossings = sum(
+            1
+            for request, crosses in candidate_infos
+            if crosses and request.request_id not in selected_ids
+        )
+        self.hybrid_memory_controller.last_stats = HybridAdmissionStats(
+            candidate_crossings=candidate_crossings,
+            admitted_crossings=admitted_crossings,
+            deferred_crossings=deferred_crossings,
+            nonboundary_candidates=len(candidates) - candidate_crossings,
+            predicted_demand_blocks=predicted_demand,
+            available_blocks=allocation_budget,
+            blocks_per_crossing=blocks_per_crossing,
+            forced_progress=forced_progress,
+            horizon_tokens=horizon,
+            selected_requests=len(selected),
+            deferred_requests=len(candidates) - len(selected),
+            predicted_peak_blocks=spent_blocks,
+        )
+        self._adaptive_choice_counts["slack_headroom"] += 1
+        return selected_ids
+
+    def _width_curve_pressure(self, pressure: float) -> float:
+        curve = self.scheduler.tail_blend_width_curve
+        if curve == "step":
+            return 1.0
+        if curve == "quadratic":
+            return pressure * pressure
+        return pressure
+
+    @staticmethod
+    def _quantile_int(values: deque[int], q: float) -> int:
+        if not values:
+            return 0
+        ordered = sorted(values)
+        index = min(len(ordered) - 1, max(0, ceil(q * len(ordered)) - 1))
+        return ordered[index]
+
+    def _memory_aware_active_target(self, target: int, kv_usage: float) -> int:
+        scheduler = self.scheduler
+        minimum = min(target, scheduler.tail_blend_min_active_target)
+        high = scheduler.tail_blend_kv_high_watermark
+        critical = scheduler.tail_blend_kv_critical_watermark
+        if kv_usage >= critical:
+            return max(minimum, target // 2)
+        if kv_usage <= high or critical <= high:
+            return target
+        pressure = min(1.0, (kv_usage - high) / (critical - high))
+        return max(minimum, int(target * (1.0 - 0.5 * pressure)))
+
+    def _active_filler_key(
+        self,
+        request: Request,
+        selected_groups: set[str],
+        group_order: dict[str, tuple[float, str]],
+    ) -> tuple[int, int, tuple[float, str], int, float, str]:
+        group_id = self.scheduler._taper_plus_group_id(request)
+        preserve_locality = self.scheduler.tail_blend_parent_locality
+        locality_rank = 0 if preserve_locality and group_id in selected_groups else 1
+        warmup_tokens = max(1, self.scheduler.tail_blend_warmup_tokens)
+        survival_bucket = request.num_output_tokens // warmup_tokens
+        return (
+            -survival_bucket,
+            locality_rank,
+            group_order[group_id],
+            -request.num_output_tokens,
+            request.arrival_time,
+            request.request_id,
+        )
+
+    @staticmethod
+    def _extend_unique(
+        selected: list[Request],
+        selected_ids: set[str],
+        candidates: list[Request],
+        limit: int | None = None,
+    ) -> None:
+        for request in candidates:
+            if request.request_id in selected_ids:
+                continue
+            selected.append(request)
+            selected_ids.add(request.request_id)
+            if limit is not None and len(selected) >= limit:
+                return
 
     def select_preemption_victim(
         self,
@@ -726,7 +1475,10 @@ class TailBlendController:
         except Exception:
             return max(
                 1,
-                ceil(request.num_computed_tokens / max(1, self.scheduler.block_size)),
+                ceil(
+                    request.num_computed_tokens
+                    / max(1, self.scheduler.cache_config.block_size)
+                ),
             )
         return max(1, sum(len(group) for group in block_ids))
 
@@ -849,9 +1601,7 @@ class TailBlendController:
         if not self._group_has_first_token_anywhere(group_id):
             return self._has_zero_start_waiting_group(exclude_group_id=group_id)
 
-        return self._has_first_token_uncovered_waiting_group(
-            exclude_group_id=group_id
-        )
+        return self._has_first_token_uncovered_waiting_group(exclude_group_id=group_id)
 
     @staticmethod
     def _is_ttft_guard_cold_request(request: Request) -> bool:
@@ -1374,6 +2124,42 @@ class TailBlendController:
     def _has_finished_sibling(self, request: Request) -> bool:
         state = self._groups.get(request.external_req_id)
         return bool(state is not None and state.finished_lengths)
+
+    def _boundary_sibling_survival_key(
+        self,
+        request: Request,
+        horizon: int,
+    ) -> tuple[object, ...]:
+        """Rank crossings using only observed sibling completion lengths.
+
+        An upper-tail sibling statistic predicts the final length, and the
+        resulting remaining length is used as a short-horizon survival proxy.
+        With no completed sibling, FCFS is preserved. This deliberately avoids
+        replay-only child ``max_tokens`` values.
+        """
+        state = self._groups.get(request.external_req_id)
+        current = request.num_output_tokens
+        finished = state.finished_lengths if state is not None else []
+        if not finished:
+            return (1, 0.0, request.arrival_time, request.request_id)
+
+        ordered = sorted(finished)
+        count = len(ordered)
+        quantile_index = min(count - 1, ceil(0.75 * count) - 1)
+        upper_quartile = ordered[quantile_index]
+        mean = sum(ordered) / count
+        variance = sum((length - mean) ** 2 for length in ordered) / count
+        std = variance**0.5
+        predicted_final = max(upper_quartile, mean + 0.5 * std) + max(128.0, 0.25 * std)
+        predicted_remaining = max(1.0, predicted_final - current)
+        finishes_in_horizon = predicted_remaining <= horizon
+        return (
+            0,
+            not finishes_in_horizon,
+            predicted_remaining,
+            request.arrival_time,
+            request.request_id,
+        )
 
     def _has_finished_group_sibling(self, group_id: str) -> bool:
         state = self._groups.get(group_id)
